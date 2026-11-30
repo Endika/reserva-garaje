@@ -1,0 +1,10 @@
+node_modules/
+config.json
+.session.json
+.sesion.json
+logs/
+capturas/
+.perfil/
+reports/
+.stryker-tmp/
+legacy/

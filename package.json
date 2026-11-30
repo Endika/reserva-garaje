@@ -1,0 +1,35 @@
+{
+  "name": "reserva-garaje",
+  "version": "1.0.0",
+  "description": "Book parking spaces and desks on iOffice from the command line",
+  "type": "module",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "garaje": "bin/garaje"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p jsconfig.json",
+    "test": "vitest run",
+    "verify": "npm run lint && npm run typecheck && npm run test",
+    "mutation": "stryker run",
+    "prepare": "git config core.hooksPath .githooks || true"
+  },
+  "dependencies": {
+    "playwright": "^1.65.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
+    "@types/node": "^26.6.11",
+    "eslint": "^10.16.0",
+    "globals": "^17.14.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
