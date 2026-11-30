@@ -34,7 +34,7 @@ const isStringArray = (v) => Array.isArray(v) && v.every((x) => typeof x === 'st
 const isNonEmptyString = (v) => typeof v === 'string' && v.trim() !== '';
 
 /** @param {string} timeZone */
-function isValidTimeZone(timeZone) {
+export function isValidTimeZone(timeZone) {
   let valid = true;
   try {
     new Intl.DateTimeFormat('en-GB', { timeZone });

@@ -32,5 +32,6 @@
 /** @typedef {{notify(title:string, message:string): Promise<void>}} Notifier */
 /** @typedef {{now(): number, sleep(ms:number): Promise<void>}} Clock */
 /** @typedef {{info(message:string): void}} Logger */
+/** @typedef {{ask(question:string): Promise<string>}} Prompter  resolves the raw line typed */
 
 export {};

@@ -15,6 +15,14 @@ const TYPE_NAMES = new Map([
  *   serverOffsetMs?: number,
  *   unfilteredReservations?: boolean,
  *   onRoomsCall?: () => void,
+ *   directory?: {
+ *     buildings?: {id:number,code:string,name:string}[],
+ *     details?: Record<number, Awaited<ReturnType<import('../../src/application/ports.js').DirectoryGateway['building']>>>,
+ *     floorTypes?: Record<number, Awaited<ReturnType<import('../../src/application/ports.js').DirectoryGateway['floorRoomTypes']>>>,
+ *     centerRules?: Record<number, import('../../src/domain/types.js').LeadRule[]>,
+ *     typeRules?: Record<number, import('../../src/domain/types.js').LeadRule[]>,
+ *     searchable?: {id:number,name:string}[],
+ *   },
  * }} options
  */
 export function createFakeIoffice({
@@ -26,6 +34,7 @@ export function createFakeIoffice({
   serverOffsetMs = 0,
   unfilteredReservations = false,
   onRoomsCall = () => {},
+  directory: directoryData = {},
 }) {
   /** @type {{id:number,userId:number,roomId:number,centerId:number,start:number,end:number,checkedIn:boolean}[]} */
   const stored = [];
@@ -129,8 +138,24 @@ export function createFakeIoffice({
     },
   };
 
+  /** @type {import('../../src/application/ports.js').DirectoryGateway} */
+  const directory = {
+    buildings: async () => directoryData.buildings ?? [],
+    building: async (id) => {
+      const details = directoryData.details?.[id];
+      if (!details) throw new Error(`Unknown building ${id}`);
+      return details;
+    },
+    floorRoomTypes: async (buildingId) => directoryData.floorTypes?.[buildingId] ?? [],
+    centerRules: async (centerId) => directoryData.centerRules?.[centerId] ?? [],
+    typeRules: async (roomTypeId) => directoryData.typeRules?.[roomTypeId] ?? [],
+    searchRooms: async (text) =>
+      (directoryData.searchable ?? []).filter((r) => r.name.toLowerCase().includes(text.toLowerCase())),
+  };
+
   return {
     gateway,
+    directory,
     stored,
     reserveCalls,
     shapesCalls: () => shapesCalls,
