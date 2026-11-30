@@ -32,6 +32,15 @@ const COMMANDS = new Map([
   ['--help', 'help'],
 ]);
 
+/** @type {Record<string, string[]>} */
+const APPLIES_TO = {
+  '--now': ['book'],
+  '--dry-run': ['book', 'watch'],
+  '--date': ['book', 'status', 'watch'],
+  '--every': ['watch'],
+  '--max-min': ['checkin'],
+};
+
 /** @param {string} flag @param {string} value  undefined (a missing value) fails the pattern as the text "undefined" */
 function positiveInt(flag, value) {
   if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) {
@@ -56,26 +65,45 @@ function realDate(value) {
 export function parseArgs(argv) {
   /** @type {string[]} */
   const commands = [];
+  /** @type {string[]} */
+  const given = [];
   const result = { date: /** @type {string|null} */ (null), now: false, dryRun: false, everySeconds: 60, maxMinutes: 90 };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const command = COMMANDS.get(arg);
-    if (command !== undefined) commands.push(command);
-    else if (arg === '--now') result.now = true;
+    if (command !== undefined) {
+      commands.push(command);
+      continue;
+    }
+    if (!Object.hasOwn(APPLIES_TO, arg)) throw new UsageError(`Unknown option: ${arg}`);
+    if (given.includes(arg)) throw new UsageError(`${arg} was given more than once`);
+    given.push(arg);
+    if (arg === '--now') result.now = true;
     else if (arg === '--dry-run') result.dryRun = true;
     else if (arg === '--date') result.date = realDate(argv[++i]);
     else if (arg === '--every') result.everySeconds = positiveInt(arg, argv[++i]);
-    else if (arg === '--max-min') result.maxMinutes = positiveInt(arg, argv[++i]);
-    else throw new UsageError(`Unknown option: ${arg}`);
+    else result.maxMinutes = positiveInt(arg, argv[++i]);
   }
   if (commands.length > 1) throw new UsageError('Only one command can be given at a time');
   const command = /** @type {'book'|'status'|'watch'|'checkin'|'login'|'init'|'help'} */ (commands[0] ?? 'book');
+  for (const option of given) {
+    if (!APPLIES_TO[option].includes(command)) {
+      throw new UsageError(`${option} cannot be used with ${command === 'book' ? 'the default booking command' : `--${command}`}`);
+    }
+  }
   return { command, ...result };
 }
 
-/** @param {unknown} error */
-export function exitCodeFor(error) {
-  if (error instanceof UsageError) return 64;
-  if (error instanceof ConfigMissingError || error instanceof ConfigError || error instanceof SessionExpiredError) return 2;
-  return 1;
+/**
+ * The one place that turns a failure into an exit code and a message for stderr.
+ * @param {unknown} error
+ * @returns {{code:number, message:string}}
+ */
+export function failureFor(error) {
+  if (error instanceof UsageError) return { code: 64, message: `${error.message}\n\n${HELP}` };
+  if (error instanceof ConfigMissingError) return { code: 2, message: 'No configuration found. Run `garaje --init` first.' };
+  if (error instanceof ConfigError) return { code: 2, message: error.message };
+  if (error instanceof SessionExpiredError) return { code: 2, message: 'Session expired or sign-in not completed. Run `garaje --login`.' };
+  const text = error instanceof Error ? error.message : String(error);
+  return { code: 1, message: `Error: ${text.split('\n')[0]}` };
 }

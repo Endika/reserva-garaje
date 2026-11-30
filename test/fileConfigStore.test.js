@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -34,6 +34,12 @@ describe('createFileConfigStore', () => {
     writeFileSync(path, '{}', { mode: 0o644 });
     createFileConfigStore(path).save(makeConfig());
     expect(statSync(path).mode & 0o777).toBe(0o600);
+  });
+
+  it('reports a path that cannot be read as a file', () => {
+    const path = join(dir, 'a-directory');
+    mkdirSync(path);
+    expect(() => createFileConfigStore(path).load()).toThrow(new ConfigError(['config file: cannot be read']));
   });
 
   it('never writes an invalid configuration', () => {

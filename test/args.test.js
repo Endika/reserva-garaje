@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ConfigMissingError, NetworkError, SessionExpiredError } from '../src/application/errors.js';
 import { ConfigError } from '../src/domain/config.js';
-import { exitCodeFor, HELP, parseArgs, UsageError } from '../src/cli/args.js';
+import { failureFor, HELP, parseArgs, UsageError } from '../src/cli/args.js';
 
 const defaults = { command: 'book', date: null, now: false, dryRun: false, everySeconds: 60, maxMinutes: 90 };
 
@@ -11,7 +11,9 @@ describe('parseArgs', () => {
     [['--date', '2026-12-09', '--now', '--dry-run'], { date: '2026-12-09', now: true, dryRun: true }],
     [['--watch', '--date', '2026-12-02', '--every', '30'], { command: 'watch', date: '2026-12-02', everySeconds: 30 }],
     [['--checkin', '--max-min', '3'], { command: 'checkin', maxMinutes: 3 }],
+    [['--status', '--date', '2026-12-09'], { command: 'status', date: '2026-12-09' }],
     [['--status'], { command: 'status' }],
+    [['--watch', '--dry-run'], { command: 'watch', dryRun: true }],
     [['--login'], { command: 'login' }],
     [['--init'], { command: 'init' }],
     [['--help'], { command: 'help' }],
@@ -33,6 +35,23 @@ describe('parseArgs', () => {
     [['--date', '2026-12-09x'], '--date needs a real date as YYYY-MM-DD'],
     [['--date', 'x2026-12-09'], '--date needs a real date as YYYY-MM-DD'],
     [['--date', '2026-12'], '--date needs a real date as YYYY-MM-DD'],
+    [['--now', '--now'], '--now was given more than once'],
+    [['--date', '2026-12-09', '--date', '2026-12-10'], '--date was given more than once'],
+    [['--every', '5', '--watch', '--every', '6'], '--every was given more than once'],
+    [['--max-min', '5', '--checkin', '--max-min', '6'], '--max-min was given more than once'],
+    [['--dry-run', '--dry-run'], '--dry-run was given more than once'],
+    [['--now', '--status'], '--now cannot be used with --status'],
+    [['--now', '--watch'], '--now cannot be used with --watch'],
+    [['--dry-run', '--status'], '--dry-run cannot be used with --status'],
+    [['--dry-run', '--checkin'], '--dry-run cannot be used with --checkin'],
+    [['--date', '2026-12-09', '--checkin'], '--date cannot be used with --checkin'],
+    [['--date', '2026-12-09', '--login'], '--date cannot be used with --login'],
+    [['--every', '5'], '--every cannot be used with the default booking command'],
+    [['--every', '5', '--status'], '--every cannot be used with --status'],
+    [['--max-min', '5', '--watch'], '--max-min cannot be used with --watch'],
+    [['--max-min', '5'], '--max-min cannot be used with the default booking command'],
+    [['--now', '--init'], '--now cannot be used with --init'],
+    [['--toString'], 'Unknown option: --toString'],
     [['--every'], '--every needs a positive integer'],
     [['--every', '0'], '--every needs a positive integer'],
     [['--every', '-3'], '--every needs a positive integer'],
@@ -62,16 +81,16 @@ describe('parseArgs', () => {
   });
 });
 
-describe('exitCodeFor', () => {
+describe('failureFor', () => {
   it.each([
-    [new UsageError('x'), 64],
-    [new ConfigMissingError('x'), 2],
-    [new ConfigError(['x']), 2],
-    [new SessionExpiredError('x'), 2],
-    [new NetworkError('x'), 1],
-    [new Error('x'), 1],
-    ['text', 1],
-  ])('maps %s to %i', (error, code) => {
-    expect(exitCodeFor(error)).toBe(code);
+    [new UsageError('bad flag'), 64, `bad flag\n\n${HELP}`],
+    [new ConfigMissingError('x'), 2, 'No configuration found. Run `garaje --init` first.'],
+    [new ConfigError(['a: bad', 'b: bad']), 2, 'Invalid configuration:\na: bad\nb: bad'],
+    [new SessionExpiredError('GET /x: session rejected (HTTP 401)'), 2, 'Session expired or sign-in not completed. Run `garaje --login`.'],
+    [new NetworkError('GET /x: network failure (ECONNRESET)'), 1, 'Error: GET /x: network failure (ECONNRESET)'],
+    [new Error('first line\n    at stack frame'), 1, 'Error: first line'],
+    ['text', 1, 'Error: text'],
+  ])('maps %s to code %i', (error, code, message) => {
+    expect(failureFor(error)).toEqual({ code, message });
   });
 });

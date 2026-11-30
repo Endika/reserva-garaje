@@ -1,6 +1,7 @@
-import { chmodSync, existsSync, writeFileSync } from 'node:fs';
-import { chromium } from 'playwright';
+import { existsSync } from 'node:fs';
+import { chromium, errors } from 'playwright';
 import { SessionExpiredError } from '../application/errors.js';
+import { writeFileSecure } from './secureWrite.js';
 
 const IDENTIFIER_FIELD = 'input[name="identifier"], input[name="username"]';
 const HEADLESS_WAIT_MS = 60000;
@@ -18,6 +19,10 @@ const SIGN_IN_WAIT_MS = 240000;
  * @returns {import('../application/ports.js').SessionProvider}
  */
 export function createPlaywrightSession({ baseUrl, login, tls, stateFile, logger, notifier }) {
+  const origin = new URL(baseUrl).origin;
+  /** @param {string} url */
+  const onBase = (url) => URL.canParse(url) && new URL(url).origin === origin;
+
   /** @param {import('playwright').Page} page */
   async function oktaPush(page) {
     const user = page.locator(IDENTIFIER_FIELD);
@@ -61,13 +66,13 @@ export function createPlaywrightSession({ baseUrl, login, tls, stateFile, logger
       let token = null;
       page.on('request', (request) => {
         const value = request.headers()['x-access-token'];
-        if (value && request.url().startsWith(baseUrl)) token = value;
+        if (value && onBase(request.url())) token = value;
       });
       await page.goto(`${baseUrl}/home.i`).catch(() => {});
       let deadline = Date.now() + (headless ? HEADLESS_WAIT_MS : SIGN_IN_WAIT_MS);
       let announced = false;
       while (!token && Date.now() < deadline) {
-        const onLoginPage = !page.url().startsWith(baseUrl) && (await page.locator(IDENTIFIER_FIELD).count()) > 0;
+        const onLoginPage = !onBase(page.url()) && (await page.locator(IDENTIFIER_FIELD).count()) > 0;
         if (onLoginPage) {
           if (!allowLogin) throw new SessionExpiredError('session expired');
           if (login.mode === 'okta-push') {
@@ -84,9 +89,12 @@ export function createPlaywrightSession({ baseUrl, login, tls, stateFile, logger
         await page.waitForTimeout(500);
       }
       if (!token) throw new SessionExpiredError('session expired (no token obtained)');
-      writeFileSync(stateFile, JSON.stringify(await context.storageState()), { mode: 0o600 });
-      chmodSync(stateFile, 0o600);
+      writeFileSecure(stateFile, JSON.stringify(await context.storageState()));
       return token;
+    } catch (error) {
+      // Playwright's own message can carry identity-provider URLs; none of it may reach the output.
+      if (error instanceof errors.TimeoutError) throw new SessionExpiredError('sign-in not completed');
+      throw error;
     } finally {
       await browser.close();
     }

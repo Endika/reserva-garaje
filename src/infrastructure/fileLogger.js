@@ -13,8 +13,12 @@ export function createFileLogger(dir, clock, out = process.stdout) {
       const iso = new Date(clock.now()).toISOString();
       const line = `[${iso}] ${message}`;
       out.write(`${line}\n`);
-      mkdirSync(dir, { recursive: true });
-      appendFileSync(join(dir, `${iso.slice(0, 10)}.log`), `${line}\n`);
+      try {
+        mkdirSync(dir, { recursive: true });
+        appendFileSync(join(dir, `${iso.slice(0, 10)}.log`), `${line}\n`);
+      } catch {
+        // An unwritable log must not stop a booking; the line is already on stdout.
+      }
     },
   };
 }

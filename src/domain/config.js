@@ -21,6 +21,7 @@ export class ConfigError extends Error {
   }
 }
 
+const SPKI_HASH = /^[A-Za-z0-9+/]{43}=$/;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
@@ -94,6 +95,7 @@ export function parseConfig(raw) {
   const spkiAllowlist = tls.spkiAllowlist ?? DEFAULTS.tls.spkiAllowlist;
   if (extraCaFile !== null && typeof extraCaFile !== 'string') fail('tls.extraCaFile', 'must be a string or null');
   if (!isStringArray(spkiAllowlist)) fail('tls.spkiAllowlist', 'must be an array of strings');
+  else if (!spkiAllowlist.every((hash) => SPKI_HASH.test(hash))) fail('tls.spkiAllowlist', 'entries must be base64 SHA-256 SPKI hashes');
 
   const timeZone = raw.timeZone;
   if (typeof timeZone !== 'string' || !isValidTimeZone(timeZone)) fail('timeZone', 'must be a valid IANA time zone');
