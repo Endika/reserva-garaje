@@ -1,3 +1,155 @@
 # reserva-garaje
 
-Book parking spaces and desks on iOffice from the command line.
+Command-line tool that books a parking space and a desk on [iOffice](https://www.eptura.com/)
+for the days you go to the office. It fires the booking request at the instant the booking window
+opens, watches for cancellations when everything is taken, and checks you in on the day.
+
+> **Unofficial tool.** It is not affiliated with, endorsed by or supported by iOffice or Eptura.
+> It signs in as you and does what you could do by hand in the web application. Use it within your
+> company's policies, and book only what you are going to use.
+
+## What it does
+
+- **Books at opening time.** iOffice lets you book a space a fixed time in advance (for example six
+  days before the start). `garaje` prepares ten minutes early, corrects for the clock difference
+  with the server and sends the request as the window opens.
+- **Picks a space your car fits in.** You choose the size labels you accept, in order of
+  preference, and optionally a minimum length and width. Dimensions are measured from the floor
+  plan, so a space labelled "large" that is too short is skipped.
+- **Books your usual desk** for the same day.
+- **Watches for cancellations** and takes the first suitable space that frees up.
+- **Checks you in** to the day's reservations.
+
+## Requirements
+
+- Node.js 22 or later.
+- An iOffice account at your company (`https://<company>.iofficeconnect.com`).
+- Linux, macOS or Windows through WSL. Desktop notifications are optional.
+
+## Install
+
+```sh
+git clone <this repository> reserva-garaje
+cd reserva-garaje
+npm install
+npx playwright install chromium
+```
+
+To call it as `garaje` from anywhere, link the launcher into a directory on your `PATH`:
+
+```sh
+ln -s "$PWD/bin/garaje" ~/.local/bin/garaje
+```
+
+## Set up
+
+```sh
+garaje --init
+```
+
+The wizard signs you in and then asks, offering what it finds on your iOffice:
+
+1. Your iOffice address and how you sign in.
+2. Your building, the room type used for parking and the floors you prefer, in order.
+3. The sizes that fit your car and, optionally, a minimum length and width in metres.
+4. The days you go to the office and the hours to book.
+5. Optionally, a fixed desk to book as well.
+
+It reads how far in advance spaces can be booked from your iOffice rules and writes `config.json`
+in the project directory. Nothing is booked during set-up.
+
+## Use
+
+```text
+garaje                     Book the next target date, waiting for the booking window to open
+garaje --date 2026-12-09   Book that date instead
+garaje --now               Do not wait for the window (use it when the window is already open)
+garaje --dry-run           Do everything except the booking request
+garaje --status            Show the free spaces for the next target date (or --date)
+garaje --watch             Watch every open date for cancellations (or one, with --date)
+garaje --checkin           Check in to today's reservations
+garaje --login             Check or renew the session
+garaje --help
+```
+
+A typical week, going to the office on Monday with a six-day booking window: run `garaje` on
+Tuesday shortly before the start time, and `garaje --checkin` on Monday morning.
+
+`garaje` does not run in the background by itself. Start it a few minutes before the window opens
+and leave the terminal open, or schedule it with cron or a systemd timer.
+
+Exit codes: `0` success, `1` nothing was booked or something stayed pending, `2` session or
+configuration problem, `64` wrong usage.
+
+## Configuration
+
+`garaje --init` writes this file for you; edit it by hand only to adjust a value. The path can be
+changed with the `GARAJE_CONFIG` environment variable. See [`config.example.json`](config.example.json).
+
+| Field | Meaning |
+|---|---|
+| `baseUrl` | Your company's iOffice address. Must be `https`. |
+| `login.mode` | `manual` (you sign in in a browser window) or `okta-push`. |
+| `login.email` | Work e-mail, only for `okta-push`. |
+| `tls.extraCaFile` | Extra CA certificate file, for networks that inspect TLS. |
+| `tls.spkiAllowlist` | SPKI hashes (base64 SHA-256) the browser should also trust. |
+| `timeZone` | IANA time zone of the building, for example `Europe/Madrid`. |
+| `weekdays` | Days to book: `0` Sunday … `6` Saturday. |
+| `start`, `end` | Hours to book, `HH:MM`. |
+| `parking.centerId`, `parking.roomTypeId`, `parking.floorIds` | iOffice ids; floors in order of preference. |
+| `parking.leadMinutes` | How far in advance a space can be booked. |
+| `parking.sizeLabels` | Accepted size labels, in order of preference. Empty means any. |
+| `parking.skipIfDescription` | Skip spaces that carry a description (reserved uses such as reduced mobility). |
+| `parking.minLengthM`, `parking.minWidthM` | Minimum dimensions in metres, or `null`. |
+| `desk` | `{ "roomId": …, "name": "…" }`, or `null`. |
+| `notify` | `auto` or `none`. |
+| `retryWindowSeconds` | How long to keep trying after the window opens. |
+
+### Signing in
+
+- **`manual`** works with any identity provider. When the session has expired, a browser window
+  opens; sign in as usual and the window closes by itself.
+- **`okta-push`** needs no window: the tool submits your e-mail, requests an Okta Verify push and
+  prints the number to tap on your phone.
+
+The session is kept in `.session.json`, readable only by you. Your password is never asked for,
+stored or seen by the tool.
+
+### Networks that inspect TLS
+
+If your company replaces certificates on the way, give the wizard the CA certificate file and, for
+the browser, the SPKI hashes of that CA. Certificate checking is never switched off.
+
+### Notifications
+
+With `"notify": "auto"` the tool uses what the system offers: Windows toasts from WSL,
+`notify-send` on Linux, Notification Center on macOS. A booking, a failed booking, a check-in and
+an expired session are announced; a watch round that finds nothing is not.
+
+## What has been checked, and where
+
+The tool has been run against one iOffice tenant, with Okta sign-in, from WSL: the wizard, sign-in,
+status and a dry-run booking. Not checked against a real system: the `manual` sign-in with other
+identity providers, macOS notifications, and tenants whose rules or floor plans are set up
+differently. Everything else is covered by tests against an in-memory iOffice.
+
+## Development
+
+```sh
+npm run verify     # lint, type check and tests
+npm run mutation   # mutation testing; no surviving mutant is accepted
+```
+
+The code is layered, and ESLint enforces the direction of the dependencies:
+
+- `src/domain` — pure rules: time zones and booking windows, lead-time rules, floor-plan
+  footprints, candidate selection, configuration. No I/O and no clock.
+- `src/application` — use cases. They depend on the domain and on ports (`ports.js`); everything
+  else is injected.
+- `src/infrastructure` — adapters for the ports: iOffice over HTTP, the browser session,
+  notifications, files.
+- `src/cli` — argument parsing and the composition root (`main.js`), the only place where real
+  adapters are created.
+
+Tests use in-memory fakes of the ports instead of mocks, so they assert outcomes: what was stored,
+what was announced, when the request was sent.
