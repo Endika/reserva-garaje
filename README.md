@@ -85,8 +85,9 @@ and leave the terminal open, or schedule it with cron or a systemd timer.
 
 ### Running unattended
 
-Run `garaje --login` from a terminal first. A scheduled run cannot show a sign-in window, so it
-fails once the session has expired. Desktop notifications usually do not work
+Run `garaje --login` from a terminal first. A scheduled run cannot show a sign-in window, so in
+`manual` mode it fails once the session has expired; in `okta-push` mode it sends a push and waits
+for you to approve it. Desktop notifications usually do not work
 without a desktop session. Failures are written to `logs/` and announced when a notifier works.
 
 ### Exit codes
@@ -153,9 +154,11 @@ With `"notify": "auto"` the tool uses what the system offers: Windows toasts fro
 - a parking booking, and a failed parking booking;
 - a desk booking, and a failed desk booking;
 - a completed check-in, and a failed check-in;
-- an expired session during `--watch`, and a `--watch` that stopped on an unexpected error;
-- any other failed run, as "garaje failed" with the error message, except wrong usage and a missing
-  or invalid configuration, which you see in the terminal;
+- failures of a `--watch`, announced by the watch itself: an expired session, or a watch that
+  stopped on an unexpected error;
+- any other failed run, announced once as "garaje failed" with the error message. Wrong usage,
+  configuration errors and failures during `--init` are not announced, because you are at the
+  terminal;
 - the prompt to approve an Okta push or to sign in in the browser window.
 
 A watch round that finds nothing is not announced.

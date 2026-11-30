@@ -113,6 +113,34 @@ describe('transport', () => {
     expect(server.requests).toHaveLength(4);
   });
 
+  it.each([
+    ['POST', '/reservations', (/** @type {any} */ gw) => gw.reserve({ userId: 7, roomId: 1, centerId: 20, slot: { start: 1, end: 2 } })],
+    ['PUT', '/reservations/5/checkIn', (/** @type {any} */ gw) => gw.checkIn(5)],
+  ])('treats a 5xx with an error text on a %s as a refusal', async (method, path, call) => {
+    const { gateway } = setup();
+    server.script(`${method} ${BASE}${path}`, { status: 500, body: { errorDescription: 'reservations.error.Max_Lead_Time' } });
+    expect(await call(gateway)).toEqual({ ok: false, code: 'reservations.error.Max_Lead_Time' });
+    expect(server.requests).toHaveLength(1);
+    server.reset();
+    server.script(`${method} ${BASE}${path}`, { status: 503, body: { error: 'overloaded' } });
+    expect(await call(gateway)).toEqual({ ok: false, code: 'overloaded' });
+    expect(server.requests).toHaveLength(1);
+  });
+
+  it.each([[{ errorDescription: '' }], [{ error: 7 }], [{}]])('does not take %j on a POST 5xx for a refusal', async (body) => {
+    const { gateway } = setup();
+    server.script(`POST ${BASE}/reservations`, { status: 500, body });
+    await expect(gateway.reserve({ userId: 7, roomId: 1, centerId: 20, slot: { start: 1, end: 2 } })).rejects.toBeInstanceOf(NetworkError);
+    expect(server.requests).toHaveLength(1);
+  });
+
+  it('keeps retrying a GET whose 5xx carries an error text', async () => {
+    const { gateway } = setup();
+    server.script(ME, { status: 500, body: { error: 'x' } });
+    await expect(gateway.currentUser()).rejects.toBeInstanceOf(NetworkError);
+    expect(server.requests).toHaveLength(4);
+  });
+
   it('reports a 5xx on a POST as an unknown outcome after a single attempt', async () => {
     const { gateway } = setup();
     server.script(`POST ${BASE}/reservations`, { status: 502, body: '<html>' });

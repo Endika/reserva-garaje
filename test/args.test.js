@@ -88,10 +88,20 @@ describe('failureFor', () => {
     [new ConfigError(['a: bad', 'b: bad']), 2, 'Invalid configuration:\na: bad\nb: bad', false],
     [new SessionExpiredError('GET /x: session rejected (HTTP 401)'), 2, 'Session expired or sign-in not completed. Run `garaje --login`.', true],
     [new NetworkError('GET /x: network failure (ECONNRESET)'), 1, 'Error: GET /x: network failure (ECONNRESET)', true],
-    [new InputEndedError(), 1, 'Setup cancelled: no more input', true],
+    [new InputEndedError(), 1, 'Setup cancelled: no more input', false],
     [new Error('first line\n    at stack frame'), 1, 'Error: first line', true],
     ['text', 1, 'Error: text', true],
   ])('maps %s to code %i', (error, code, message, announce) => {
     expect(failureFor(error)).toEqual({ code, message, announce });
+    expect(failureFor(error, 'book')).toEqual({ code, message, announce });
+  });
+
+  it.each([
+    [new SessionExpiredError('x')],
+    [new NetworkError('x')],
+    [new Error('x')],
+  ])('leaves the announcement of a failed watch (%s) to the watch itself', (error) => {
+    expect(failureFor(error, 'watch').announce).toBe(false);
+    expect(failureFor(error, 'status').announce).toBe(true);
   });
 });

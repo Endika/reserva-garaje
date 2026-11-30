@@ -80,17 +80,19 @@ export function createIofficeGateway({ baseUrl, session, clock, logger, reLogin,
         await backOff(n, `network failure (${reason})`);
         continue;
       }
-      if (res.status >= 500) {
-        // A server error is transient; for a POST the outcome is unknown, which the caller handles as a network failure.
-        await backOff(n, `HTTP ${res.status}`);
-        continue;
-      }
       /** @type {any} */
       let parsed = text;
       try {
         parsed = JSON.parse(text);
       } catch {
         // keep the raw text
+      }
+      const refusal = [parsed?.errorDescription, parsed?.error].some((v) => typeof v === 'string' && v !== '');
+      // A server error is transient; for a POST the outcome is unknown, which the caller handles as a network failure.
+      // A write that comes back with an error text is a refusal like any other.
+      if (res.status >= 500 && !(method !== 'GET' && refusal)) {
+        await backOff(n, `HTTP ${res.status}`);
+        continue;
       }
       return { ok: res.ok, status: res.status, body: parsed, headers: res.headers, t0, t1 };
     }
