@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createIofficeGateway } from '../src/infrastructure/iofficeGateway.js';
 import { NetworkError, SessionExpiredError } from '../src/application/errors.js';
@@ -13,8 +14,8 @@ beforeAll(async () => {
 afterAll(() => server.close());
 beforeEach(() => server.reset());
 
-function setup(/** @type {{reLogin?:boolean, fetchImpl?:typeof fetch, tokenFails?:boolean}} */ opts = {}) {
-  const clock = createFakeClock(1_000_000);
+function setup(/** @type {{reLogin?:boolean, fetchImpl?:typeof fetch, tokenFails?:boolean, token?:string, baseUrl?:string, startMs?:number}} */ opts = {}) {
+  const clock = createFakeClock(opts.startMs ?? 1_000_000);
   const logger = createMemoryLogger();
   /** @type {boolean[]} */
   const allowLogin = [];
@@ -22,11 +23,11 @@ function setup(/** @type {{reLogin?:boolean, fetchImpl?:typeof fetch, tokenFails
     token: async (/** @type {{allowLogin:boolean}} */ o) => {
       allowLogin.push(o.allowLogin);
       if (opts.tokenFails) throw new SessionExpiredError('expired');
-      return `t${allowLogin.length}`;
+      return opts.token ?? `t${allowLogin.length}`;
     },
   };
   const gateway = createIofficeGateway({
-    baseUrl: server.baseUrl,
+    baseUrl: opts.baseUrl ?? server.baseUrl,
     session,
     clock,
     logger,
@@ -61,7 +62,10 @@ describe('transport', () => {
     expect(await gateway.currentUser()).toEqual({ id: 7, name: 'Sam Doe' });
     expect(server.requests).toHaveLength(3);
     expect(clock.now() - t0).toBe(300 + 600);
-    expect(logger.lines).toEqual(['GET /users/me: network failure, retry 1/3', 'GET /users/me: network failure, retry 2/3']);
+    expect(logger.lines).toEqual([
+      expect.stringMatching(/^GET \/users\/me: network failure \(\w+\), retry 1\/3$/),
+      expect.stringMatching(/^GET \/users\/me: network failure \(\w+\), retry 2\/3$/),
+    ]);
 
     server.reset();
     server.script(`PUT ${BASE}/reservations/5/checkIn`, { destroy: true }, { status: 200 });
@@ -72,7 +76,7 @@ describe('transport', () => {
   it('gives up after four attempts with a NetworkError', async () => {
     const { gateway } = setup();
     server.script(ME, { destroy: true });
-    await expect(gateway.currentUser()).rejects.toThrow(new NetworkError('GET /users/me: network failure'));
+    await expect(gateway.currentUser()).rejects.toThrow(/^GET \/users\/me: network failure \(\w+\)$/);
     expect(server.requests).toHaveLength(4);
   });
 
@@ -103,20 +107,6 @@ describe('transport', () => {
     await expect(gateway.currentUser()).rejects.toBeInstanceOf(SessionExpiredError);
   });
 
-  it('reports a failed read by method, path and status only, and never leaks the token', async () => {
-    const { gateway, logger } = setup();
-    server.script(`GET ${BASE}/buildings`, { status: 500, body: 'boom' });
-    server.script(`GET ${BASE}/rooms/`, { destroy: true });
-    /** @type {string[]} */
-    const messages = [];
-    for (const call of [() => gateway.buildings(), () => gateway.searchRooms('x')]) {
-      await call().catch((e) => messages.push(e.message));
-    }
-    expect(messages[0]).toBe(`GET /buildings: HTTP 500`);
-    expect([...messages, ...logger.lines].some((m) => m.includes('t1'))).toBe(false);
-    expect(logger.lines.length).toBeGreaterThan(0);
-  });
-
   it('computes the server offset from the date header and the request midpoint', async () => {
     const clock = createFakeClock(Date.parse('2026-01-01T00:00:00Z'));
     const fetchImpl = /** @type {typeof fetch} */ ((url, init) => {
@@ -131,8 +121,137 @@ describe('transport', () => {
       reLogin: true,
       fetchImpl,
     });
-    server.script(ME, { status: 200, body: {}, headers: { date: 'Thu, 01 Jan 2026 00:00:11 GMT' } });
+    server.script(ME, { status: 200, body: { id: 7 }, headers: { date: 'Thu, 01 Jan 2026 00:00:11 GMT' } });
     expect(await gateway.serverOffsetMs()).toBe(10_000);
+  });
+
+  it('measures the offset around the successful attempt only', async () => {
+    const base = Date.parse('2026-01-01T00:00:00Z');
+    const { gateway } = setup({ startMs: base - 900 });
+    server.script(ME, { destroy: true }, { destroy: true }, { status: 200, body: { id: 7 }, headers: { date: 'Thu, 01 Jan 2026 00:00:00 GMT' } });
+    expect(await gateway.serverOffsetMs()).toBe(0);
+    expect(server.requests).toHaveLength(3);
+  });
+
+  it.each([
+    ['missing', { noDate: true }],
+    ['garbage', { headers: { date: 'not a date' } }],
+  ])('assumes a zero offset and logs it when the date header is %s', async (_name, extra) => {
+    const { gateway, logger } = setup();
+    server.script(ME, { status: 200, body: { id: 7 }, ...extra });
+    expect(await gateway.serverOffsetMs()).toBe(0);
+    expect(logger.lines).toEqual(['server clock offset unavailable, assuming 0']);
+  });
+
+  it('passes a timeout signal and manual redirects, and retries timeouts then fails with the reason', async () => {
+    /** @type {RequestInit[]} */
+    const inits = [];
+    const fetchImpl = /** @type {typeof fetch} */ (async (_url, init) => {
+      inits.push(/** @type {RequestInit} */ (init));
+      throw new DOMException('timed out', 'TimeoutError');
+    });
+    const { gateway } = setup({ fetchImpl });
+    await expect(gateway.currentUser()).rejects.toThrow('GET /users/me: network failure (TimeoutError)');
+    expect(inits).toHaveLength(4);
+    expect(inits[0].redirect).toBe('manual');
+    expect(inits[0].signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('lets a programming error propagate instead of retrying it as a network failure', async () => {
+    const { gateway } = setup();
+    const slot = /** @type {any} */ ({ start: 1n, end: 2 });
+    await expect(gateway.reserve({ userId: 7, roomId: 1, centerId: 20, slot })).rejects.toBeInstanceOf(TypeError);
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it('logs in once when two first calls run concurrently', async () => {
+    const { gateway, allowLogin } = setup();
+    server.script(ME, { status: 200, body: { id: 7, name: 'Sam Doe' } });
+    await Promise.all([gateway.currentUser(), gateway.currentUser()]);
+    expect(allowLogin).toEqual([true]);
+  });
+
+  it('does not produce a double slash with a trailing slash in the base url', async () => {
+    const { gateway } = setup({ baseUrl: `${server.baseUrl}//` });
+    server.script(ME, { status: 200, body: { id: 7, name: 'Sam Doe' } });
+    await gateway.currentUser();
+    expect(server.requests[0].path).toBe(`${BASE}/users/me`);
+  });
+
+  it.each([[1.5], [Number.NaN], ['1/../x']])('rejects the id %s before any request', async (bad) => {
+    const { gateway } = setup();
+    const id = /** @type {any} */ (bad);
+    for (const call of [() => gateway.building(id), () => gateway.centerRules(id), () => gateway.checkIn(id), () => gateway.shapes([id])]) {
+      await expect(call()).rejects.toThrow('invalid id');
+    }
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it('never exposes the token in errors or logs', async () => {
+    const token = 'tok-SECRET-123';
+    const { gateway, logger } = setup({ token });
+    server.script(ME, { destroy: true });
+    server.script(`GET ${BASE}/buildings`, { status: 500, body: 'boom' });
+    server.script(`GET ${BASE}/rooms/`, { status: 200, body: '<html>' });
+    /** @type {unknown[]} */
+    const errors = [];
+    for (const call of [() => gateway.currentUser(), () => gateway.buildings(), () => gateway.searchRooms('x')]) {
+      errors.push(await call().then(() => null, (e) => e));
+    }
+    expect(errors.map((e) => /** @type {Error} */ (e).message)).toEqual([
+      expect.stringContaining('network failure'),
+      'GET /buildings: HTTP 500',
+      'GET /rooms/: unexpected response',
+    ]);
+    expect(logger.lines.length).toBeGreaterThan(0);
+    expect([...errors.map((e) => inspect(e, { depth: 5 })), ...logger.lines].some((t) => t.includes(token))).toBe(false);
+  });
+});
+
+describe('redirects and rejected sessions', () => {
+  /** @type {Awaited<ReturnType<typeof startHttpServer>>} */
+  let other;
+  beforeAll(async () => {
+    other = await startHttpServer();
+  });
+  afterAll(() => other.close());
+  beforeEach(() => other.reset());
+
+  const redirect = { status: 302, headers: { location: '' } };
+
+  it('never follows a redirect, so the token never reaches another origin', async () => {
+    const { gateway } = setup();
+    other.script(`GET ${BASE}/users/me`, { status: 200, body: { id: 7, name: 'Sam Doe' } });
+    server.script(ME, { ...redirect, headers: { location: `${other.baseUrl}${BASE}/users/me` } });
+    await expect(gateway.currentUser()).rejects.toBeInstanceOf(SessionExpiredError);
+    expect(other.requests).toHaveLength(0);
+  });
+
+  it('treats a redirect like a rejected token and repeats once with a new one', async () => {
+    const { gateway, allowLogin } = setup({ reLogin: false });
+    server.script(ME, redirect, { status: 200, body: { id: 7, name: 'Sam Doe' } });
+    expect(await gateway.currentUser()).toEqual({ id: 7, name: 'Sam Doe' });
+    expect(server.requests.map((r) => r.headers['x-access-token'])).toEqual(['t1', 't2']);
+    expect(allowLogin).toEqual([true, false]);
+  });
+
+  it.each([[300], [399]])('treats HTTP %i as a redirect', async (status) => {
+    const { gateway } = setup();
+    server.script(ME, { status });
+    await expect(gateway.currentUser()).rejects.toBeInstanceOf(SessionExpiredError);
+  });
+
+  it('does not treat a 400 as a redirect', async () => {
+    const { gateway } = setup();
+    server.script(ME, { status: 400 });
+    await expect(gateway.currentUser()).rejects.toThrow('GET /users/me: HTTP 400');
+  });
+
+  it('never reports a redirected booking as made', async () => {
+    const { gateway } = setup();
+    server.script(`POST ${BASE}/reservations`, redirect);
+    await expect(gateway.reserve({ userId: 7, roomId: 1, centerId: 20, slot: { start: 1, end: 2 } })).rejects.toBeInstanceOf(SessionExpiredError);
+    expect(server.requests).toHaveLength(2);
   });
 });
 
@@ -228,18 +347,6 @@ describe('reservation gateway', () => {
     expect(await gateway.reserve(req)).toEqual({ ok: false, code: '500' });
   });
 
-  it.each([[200, true], [299, true], [300, false]])('treats HTTP %i as ok=%s', async (status, ok) => {
-    const { gateway } = setup();
-    server.script(`PUT ${BASE}/reservations/5/checkIn`, { status });
-    expect((await gateway.checkIn(5)).ok).toBe(ok);
-  });
-
-  it.each([[300], [404]])('fails a read on HTTP %i', async (status) => {
-    const { gateway } = setup();
-    server.script(`GET ${BASE}/users/me`, { status, body: {} });
-    await expect(gateway.currentUser()).rejects.toThrow(`GET /users/me: HTTP ${status}`);
-  });
-
   it('reports a failed check-in with its code', async () => {
     const { gateway } = setup();
     server.script(`PUT ${BASE}/reservations/5/checkIn`, { status: 400, body: { errorDescription: 'too.early' } });
@@ -247,7 +354,46 @@ describe('reservation gateway', () => {
   });
 });
 
+describe('responses', () => {
+  /** @type {[string, string, (g: ReturnType<typeof setup>['gateway']) => Promise<unknown>][]} */
+  const reads = [
+    ['/users/me', 'currentUser', (g) => g.currentUser()],
+    ['/rooms', 'rooms', (g) => g.rooms([41])],
+    ['/floors/41', 'shapes', (g) => g.shapes([41])],
+    ['/reservations', 'reservations', (g) => g.reservations(7, 1, 2)],
+    ['/buildings', 'buildings', (g) => g.buildings()],
+    ['/buildings/10', 'building', (g) => g.building(10)],
+    ['/floors', 'floorRoomTypes', (g) => g.floorRoomTypes(10)],
+    ['/centers/20', 'centerRules', (g) => g.centerRules(20)],
+    ['/rooms/types', 'typeRules', (g) => g.typeRules(30)],
+    ['/rooms/', 'searchRooms', (g) => g.searchRooms('x')],
+  ];
+
+  it.each(reads)('fails %s (%s) on a non-2xx status', async (path, _name, call) => {
+    const { gateway } = setup();
+    server.script(`GET ${BASE}${path}`, { status: 500, body: {} });
+    await expect(call(gateway)).rejects.toThrow(`GET ${path}: HTTP 500`);
+  });
+
+  it.each(reads)('rejects an unexpected body for %s (%s)', async (path, name, call) => {
+    const { gateway } = setup();
+    // An empty object is a legitimate (rule-less) centre.
+    const bodies = ['<html>', null, {}, [null], [{}, null]].filter((b) => !(name === 'centerRules' && typeof b === 'object' && b !== null && !Array.isArray(b)));
+    for (const body of bodies) {
+      server.script(`GET ${BASE}${path}`, { status: 200, body });
+      await expect(call(gateway)).rejects.toThrow(`GET ${path}: unexpected response`);
+    }
+  });
+});
+
 describe('directory gateway', () => {
+  it('rejects a floor list where one floor lacks its rooms', async () => {
+    const { gateway } = setup();
+    server.script(`GET ${BASE}/floors`, { status: 200, body: [{ id: 1, rooms: [] }, { id: 2 }] });
+    await expect(gateway.floorRoomTypes(10)).rejects.toThrow('GET /floors: unexpected response');
+  });
+
+
   it('lists buildings', async () => {
     const { gateway } = setup();
     server.script(`GET ${BASE}/buildings`, { status: 200, body: [{ id: 10, code: 'HQ', name: 'Acme HQ', extra: 1 }] });
