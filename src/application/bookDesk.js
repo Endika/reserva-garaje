@@ -1,8 +1,8 @@
 import { bookingSlot } from '../domain/time.js';
+import { LEAD_TIME_GRACE_MS } from './bookParking.js';
 import { NetworkError } from './errors.js';
 
 const HALF_DAY_MS = 43200000;
-const LEAD_TIME_GRACE_MS = 20000;
 const MAX_ATTEMPTS = 20;
 
 /**
