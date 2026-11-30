@@ -1,7 +1,8 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { ConfigMissingError } from '../application/errors.js';
 import { ConfigError, parseConfig } from '../domain/config.js';
+import { writeFileSecure } from './secureWrite.js';
 
 /** @param {string} path */
 export function createFileConfigStore(path) {
@@ -10,9 +11,17 @@ export function createFileConfigStore(path) {
 
     load() {
       if (!existsSync(path)) throw new ConfigMissingError(`No configuration file at ${path}`);
+      /** @type {string} */
+      let text;
+      try {
+        text = readFileSync(path, 'utf8');
+      } catch {
+        throw new ConfigError(['config file: cannot be read']);
+      }
+      /** @type {unknown} */
       let raw;
       try {
-        raw = JSON.parse(readFileSync(path, 'utf8'));
+        raw = JSON.parse(text);
       } catch {
         throw new ConfigError(['config file: not valid JSON']);
       }
@@ -23,8 +32,7 @@ export function createFileConfigStore(path) {
     save(config) {
       const valid = parseConfig(config);
       mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, `${JSON.stringify(valid, null, 2)}\n`, { mode: 0o600 });
-      chmodSync(path, 0o600);
+      writeFileSecure(path, `${JSON.stringify(valid, null, 2)}\n`);
     },
   };
 }

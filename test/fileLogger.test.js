@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -21,5 +21,15 @@ describe('createFileLogger', () => {
     expect(printed).toEqual(['[2026-12-02T23:59:58.000Z] first\n', '[2026-12-03T00:00:00.000Z] second\n']);
     expect(readFileSync(join(dir, '2026-12-02.log'), 'utf8')).toBe('[2026-12-02T23:59:58.000Z] first\n');
     expect(readFileSync(join(dir, '2026-12-03.log'), 'utf8')).toBe('[2026-12-03T00:00:00.000Z] second\n');
+  });
+
+  it('still prints the line when the log file cannot be written', () => {
+    const blocker = join(root, 'a-file');
+    writeFileSync(blocker, 'x');
+    /** @type {string[]} */
+    const printed = [];
+    const logger = createFileLogger(join(blocker, 'logs'), createFakeClock(Date.parse('2026-12-02T10:00:00Z')), { write: (text) => printed.push(text) });
+    expect(() => logger.info('hello')).not.toThrow();
+    expect(printed).toEqual(['[2026-12-02T10:00:00.000Z] hello\n']);
   });
 });

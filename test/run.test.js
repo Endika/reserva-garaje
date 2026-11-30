@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseArgs } from '../src/cli/args.js';
 import { runCommand } from '../src/cli/run.js';
-import { bookingSlot } from '../src/domain/time.js';
+import { bookingSlot, zonedMs } from '../src/domain/time.js';
 import { makeConfig } from './support/config.js';
 import { createFakeIoffice } from './support/fakeIoffice.js';
 import { createFakeClock, createMemoryLogger, createRecordingNotifier } from './support/fakes.js';
@@ -49,17 +49,39 @@ describe('runCommand', () => {
     expect(s.logger.lines).toEqual([`${OTHER_DATE}: 2 candidates, free: P1, P2`]);
   });
 
+  it('status looks for the reservation of the signed-in user', async () => {
+    const s = setup({ startMs: slot.opensAt });
+    hold(s, 1, 1);
+    expect(await s.run(['--status'])).toBe(0);
+    expect(s.logger.lines).toEqual([`Already holding parking P1 on ${DATE}`]);
+  });
+
   it('status without --date uses the next target date', async () => {
     const s = setup({ startMs: slot.opensAt });
     expect(await s.run(['--status'])).toBe(0);
     expect(s.logger.lines).toEqual([`${DATE}: 2 candidates, free: P1, P2`]);
   });
 
-  it('book books the target date and exits 0', async () => {
-    const s = setup({ startMs: slot.opensAt });
+  it('book books the requested date, not the default target date, and exits 0', async () => {
+    const bothOpen = zonedMs('2026-12-01', '09:00', config.timeZone);
+    const s = setup({ startMs: bothOpen });
     expect(await s.run(['--now', '--date', DATE])).toBe(0);
     expect(s.office.stored.map((r) => [r.roomId, r.start, r.end])).toEqual([[1, slot.start, slot.end]]);
     expect(s.logger.lines[0]).toMatch(`Target ${DATE}, booking opens`);
+    expect(s.clock.now()).toBe(bothOpen);
+  });
+
+  it('book without --now waits for the booking window before reserving', async () => {
+    const s = setup({ startMs: slot.opensAt - 3600000 });
+    expect(await s.run(['--date', DATE])).toBe(0);
+    expect(s.office.stored).toHaveLength(1);
+    expect(s.clock.now()).toBeGreaterThanOrEqual(slot.opensAt);
+  });
+
+  it('book uses the next target date when none is given', async () => {
+    const s = setup({ startMs: slot.opensAt });
+    expect(await s.run(['--now'])).toBe(0);
+    expect(s.office.stored.map((r) => r.start)).toEqual([slot.start]);
   });
 
   it('book exits 1 when no space can be booked', async () => {
@@ -121,8 +143,10 @@ describe('runCommand', () => {
     const s = setup({ startMs: slot.start + 5 * 60000 });
     hold(s, 1, 1);
     s.office.refuseCheckInUntil(Number.MAX_SAFE_INTEGER);
-    expect(await s.run(['--checkin', '--max-min', '1'])).toBe(1);
+    const startMs = s.clock.now();
+    expect(await s.run(['--checkin', '--max-min', '2'])).toBe(1);
     expect(s.office.stored.map((r) => r.checkedIn)).toEqual([false]);
+    expect(s.clock.now() - startMs).toBe(60000);
   });
 
   it.each([['--init'], ['--help']])('%s never reaches the dispatcher', async (flag) => {

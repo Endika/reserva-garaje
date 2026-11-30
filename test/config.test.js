@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { ConfigError, DEFAULTS, parseConfig } from '../src/domain/config.js';
 
+const SPKI = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmn+/9=';
+
 const minimal = () => ({
   baseUrl: 'https://acme.iofficeconnect.com',
   timeZone: 'Europe/Madrid',
@@ -55,7 +57,7 @@ test('a full config keeps its values and drops the trailing slash', () => {
     ...minimal(),
     baseUrl: 'https://acme.iofficeconnect.com/',
     login: { mode: 'okta-push', email: 'sam@acme.test' },
-    tls: { extraCaFile: '/etc/ca.pem', spkiAllowlist: ['abc='] },
+    tls: { extraCaFile: '/etc/ca.pem', spkiAllowlist: [SPKI] },
     parking: { ...minimal().parking, sizeLabels: ['Large'], skipIfDescription: false, minLengthM: 5, minWidthM: 2.2 },
     desk: { roomId: 9, name: 'Desk 9' },
     notify: 'none',
@@ -106,6 +108,11 @@ describe('invalid values', () => {
     ['login not an object', { ...minimal(), login: 'manual' }, 'login: must be an object'],
     ['non-string extraCaFile', { ...minimal(), tls: { extraCaFile: 3 } }, 'tls.extraCaFile: must be a string or null'],
     ['non-string spki entry', { ...minimal(), tls: { spkiAllowlist: [1] } }, 'tls.spkiAllowlist: must be an array of strings'],
+    ['spki entry too short', { ...minimal(), tls: { spkiAllowlist: ['abc='] } }, 'tls.spkiAllowlist: entries must be base64 SHA-256 SPKI hashes'],
+    ['spki entry without padding', { ...minimal(), tls: { spkiAllowlist: [SPKI.slice(0, 43)] } }, 'tls.spkiAllowlist: entries must be base64 SHA-256 SPKI hashes'],
+    ['spki entry with a bad character', { ...minimal(), tls: { spkiAllowlist: [`${SPKI.slice(0, 42)}-=`] } }, 'tls.spkiAllowlist: entries must be base64 SHA-256 SPKI hashes'],
+    ['spki entry with a prefix', { ...minimal(), tls: { spkiAllowlist: [`x${SPKI}`] } }, 'tls.spkiAllowlist: entries must be base64 SHA-256 SPKI hashes'],
+    ['spki entry with a suffix', { ...minimal(), tls: { spkiAllowlist: [`${SPKI}x`] } }, 'tls.spkiAllowlist: entries must be base64 SHA-256 SPKI hashes'],
     ['spki not an array', { ...minimal(), tls: { spkiAllowlist: 'a' } }, 'tls.spkiAllowlist: must be an array of strings'],
     ['missing timeZone', { ...minimal(), timeZone: undefined }, 'timeZone: must be a valid IANA time zone'],
     ['weekday 7', { ...minimal(), weekdays: [7] }, 'weekdays: must be a non-empty array of integers 0-6 (0 = Sunday)'],
