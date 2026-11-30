@@ -1,6 +1,6 @@
 import { NetworkError, SessionExpiredError } from '../application/errors.js';
 import { sizeLabelOf } from '../domain/candidates.js';
-import { createDirectory, intId, isObject, isObjectArray } from './iofficeDirectory.js';
+import { createDirectory, intId, isObject, isObjectArray, plain } from './iofficeDirectory.js';
 
 const API = '/external/api/rest/v2';
 const ATTEMPTS = 4;
@@ -125,7 +125,7 @@ export function createIofficeGateway({ baseUrl, session, clock, logger, reLogin,
 
     async currentUser() {
       const { body } = await read('/users/me', meQuery, hasId);
-      return { id: body.id, name: body.name };
+      return { id: body.id, name: plain(body.name) };
     },
 
     async serverOffsetMs() {
@@ -154,7 +154,7 @@ export function createIofficeGateway({ baseUrl, session, clock, logger, reLogin,
         for (const r of body) {
           out.push({
             id: r.id,
-            name: r.name,
+            name: plain(r.name),
             floorId: f,
             typeId: r.type?.id,
             sizeLabel: sizeLabelOf(r.longDescription),
@@ -202,7 +202,7 @@ export function createIofficeGateway({ baseUrl, session, clock, logger, reLogin,
           start: r.startDate,
           end: r.endDate,
           checkedIn: Boolean(r.checkedIn),
-          room: { id: r.room.id, name: r.room.name, typeId: r.room.type.id, typeName: r.room.type.name },
+          room: { id: r.room.id, name: plain(r.room.name), typeId: r.room.type.id, typeName: plain(r.room.type.name) },
         }));
     },
 

@@ -1,4 +1,4 @@
-import { ConfigMissingError, SessionExpiredError } from '../application/errors.js';
+import { ConfigMissingError, InputEndedError, SessionExpiredError } from '../application/errors.js';
 import { ConfigError } from '../domain/config.js';
 
 export class UsageError extends Error {
@@ -104,6 +104,7 @@ export function failureFor(error) {
   if (error instanceof ConfigMissingError) return { code: 2, message: 'No configuration found. Run `garaje --init` first.' };
   if (error instanceof ConfigError) return { code: 2, message: error.message };
   if (error instanceof SessionExpiredError) return { code: 2, message: 'Session expired or sign-in not completed. Run `garaje --login`.' };
+  if (error instanceof InputEndedError) return { code: 1, message: `Setup cancelled: ${error.message}` };
   const text = error instanceof Error ? error.message : String(error);
   return { code: 1, message: `Error: ${text.split('\n')[0]}` };
 }

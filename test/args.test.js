@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigMissingError, NetworkError, SessionExpiredError } from '../src/application/errors.js';
+import { ConfigMissingError, InputEndedError, NetworkError, SessionExpiredError } from '../src/application/errors.js';
 import { ConfigError } from '../src/domain/config.js';
 import { failureFor, HELP, parseArgs, UsageError } from '../src/cli/args.js';
 
@@ -88,6 +88,7 @@ describe('failureFor', () => {
     [new ConfigError(['a: bad', 'b: bad']), 2, 'Invalid configuration:\na: bad\nb: bad'],
     [new SessionExpiredError('GET /x: session rejected (HTTP 401)'), 2, 'Session expired or sign-in not completed. Run `garaje --login`.'],
     [new NetworkError('GET /x: network failure (ECONNRESET)'), 1, 'Error: GET /x: network failure (ECONNRESET)'],
+    [new InputEndedError(), 1, 'Setup cancelled: no more input'],
     [new Error('first line\n    at stack frame'), 1, 'Error: first line'],
     ['text', 1, 'Error: text'],
   ])('maps %s to code %i', (error, code, message) => {

@@ -1,7 +1,13 @@
+/** @typedef {{prompter: import('./ports.js').Prompter, say: (text:string) => void}} Talk */
+
+/** Server-supplied text must not carry terminal control sequences. @param {string} value */
+// eslint-disable-next-line no-control-regex -- stripping control characters is the point
+export const printable = (value) => value.replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
+
 /** @param {string} token @param {number} length @returns {number|undefined} zero-based index */
 const optionIndex = (token, length) => {
-  const n = Number(token);
-  return Number.isInteger(n) && n >= 1 && n <= length ? n - 1 : undefined;
+  const n = /^\d+$/.test(token) ? Number(token) : 0;
+  return n >= 1 && n <= length ? n - 1 : undefined;
 };
 
 /**
@@ -21,31 +27,37 @@ export async function askText({ prompter }, question, { fallback, parse = (raw) 
 }
 
 /**
+ * @param {Talk} deps
+ * @param {{label:string}[]} options
+ */
+function listOptions({ say }, options) {
+  options.forEach((option, index) => say(`  ${index + 1}) ${printable(option.label)}`));
+}
+
+/**
  * @template T
- * @param {{prompter: import('./ports.js').Prompter, logger: import('./ports.js').Logger}} deps
+ * @param {Talk} deps
  * @param {string} question
  * @param {{label:string, value:T}[]} options
  * @returns {Promise<T>}
  */
-export async function askChoice({ prompter, logger }, question, options) {
-  options.forEach((option, index) => logger.info(`  ${index + 1}) ${option.label}`));
-  const index = await askText({ prompter }, question, {
-    parse: (raw) => optionIndex(raw, options.length),
-  });
+export async function askChoice(deps, question, options) {
+  listOptions(deps, options);
+  const index = await askText(deps, question, { parse: (raw) => optionIndex(raw, options.length) });
   return /** @type {{label:string, value:T}} */ (options[/** @type {number} */ (index)]).value;
 }
 
 /**
  * @template T
- * @param {{prompter: import('./ports.js').Prompter, logger: import('./ports.js').Logger}} deps
+ * @param {Talk} deps
  * @param {string} question
  * @param {{label:string, value:T}[]} options
- * @param {{allowEmpty: boolean}} flags
+ * @param {{allowEmpty?: boolean}} [flags]
  * @returns {Promise<T[]>}
  */
-export async function askMany({ prompter, logger }, question, options, { allowEmpty }) {
-  options.forEach((option, index) => logger.info(`  ${index + 1}) ${option.label}`));
-  const indexes = /** @type {number[]} */ (await askText({ prompter }, question, {
+export async function askMany(deps, question, options, { allowEmpty = false } = {}) {
+  listOptions(deps, options);
+  const indexes = /** @type {number[]} */ (await askText(deps, question, {
     parse: (raw) => {
       if (raw === '') return allowEmpty ? [] : undefined;
       const picked = raw.split(/[,\s]+/).map((token) => optionIndex(token, options.length));
