@@ -1,10 +1,5 @@
 import { NetworkError } from '../../src/application/errors.js';
 
-const TYPE_NAMES = new Map([
-  [30, 'Parking'],
-  [31, 'Desk'],
-]);
-
 /**
  * @param {{
  *   user?: {id:number,name:string},
@@ -106,7 +101,6 @@ export function createFakeIoffice({
               id: room.id,
               name: room.name,
               typeId: room.typeId,
-              typeName: TYPE_NAMES.get(room.typeId) ?? 'Other',
             },
           };
         });

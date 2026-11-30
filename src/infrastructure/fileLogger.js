@@ -1,5 +1,6 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { printable } from '../domain/text.js';
 
 /**
  * @param {string} dir
@@ -11,7 +12,7 @@ export function createFileLogger(dir, clock, out = process.stdout) {
   return {
     info(message) {
       const iso = new Date(clock.now()).toISOString();
-      const line = `[${iso}] ${message}`;
+      const line = `[${iso}] ${printable(message)}`;
       out.write(`${line}\n`);
       try {
         mkdirSync(dir, { recursive: true });

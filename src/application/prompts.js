@@ -1,8 +1,6 @@
 /** @typedef {{prompter: import('./ports.js').Prompter, say: (text:string) => void}} Talk */
 
-/** Server-supplied text must not carry terminal control sequences. @param {string} value */
-// eslint-disable-next-line no-control-regex -- stripping control characters is the point
-export const printable = (value) => value.replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
+import { printable } from '../domain/text.js';
 
 /** @param {string} token @param {number} length @returns {number|undefined} zero-based index */
 const optionIndex = (token, length) => {

@@ -5,7 +5,7 @@ import { NetworkError, SessionExpiredError } from './errors.js';
 /**
  * @param {{gateway: import('./ports.js').ReservationGateway, clock: import('./ports.js').Clock, logger: import('./ports.js').Logger, notifier: import('./ports.js').Notifier}} deps
  * @param {{config: import('../domain/types.js').Config, userId: number, date: string|null, everySeconds: number, dryRun: boolean, stopAt: number|null}} input
- * @returns {Promise<{booked:string[]}>}
+ * @returns {Promise<{booked:string[], held:boolean}>}
  */
 export async function watchCancellations({ gateway, clock, logger, notifier }, input) {
   const { config, userId, date, everySeconds, dryRun, stopAt } = input;
@@ -15,6 +15,7 @@ export async function watchCancellations({ gateway, clock, logger, notifier }, i
   const unconfirmed = new Set();
   /** Days a dry run already reported, so later rounds do not repeat them. */
   const reported = new Set();
+  let held = false;
 
   /** @returns {Promise<boolean>} true when this booking ends an explicit-date watch */
   const record = async (/** @type {string} */ day, /** @type {string|undefined} */ room) => {
@@ -43,6 +44,7 @@ export async function watchCancellations({ gateway, clock, logger, notifier }, i
         }
         if (date === null) continue;
         logger.info(`Already holding parking ${existing.room.name} on ${day}`);
+        held = true;
         return true;
       }
       const candidates = await loadCandidates({ gateway }, { config, slot });
@@ -62,7 +64,7 @@ export async function watchCancellations({ gateway, clock, logger, notifier }, i
   try {
     while (stopAt === null || clock.now() < stopAt) {
       try {
-        if (await round()) return { booked };
+        if (await round()) return { booked, held };
       } catch (error) {
         if (!(error instanceof NetworkError)) throw error;
         logger.info(`Network error; retrying next round: ${error.message}`);
@@ -70,14 +72,15 @@ export async function watchCancellations({ gateway, clock, logger, notifier }, i
       await clock.sleep(everySeconds * 1000);
     }
   } catch (error) {
-    if (error instanceof SessionExpiredError) {
-      try {
-        await notifier.notify('Session expired', 'Run garaje --login and start the watch again');
-      } catch (notifyError) {
-        logger.info(`Could not send the session-expired notification: ${notifyError}`);
-      }
+    const [title, message] = error instanceof SessionExpiredError
+      ? ['Session expired', 'Run garaje --login and start the watch again']
+      : ['Watch stopped', String(error instanceof Error ? error.message : error).split('\n')[0].slice(0, 100)];
+    try {
+      await notifier.notify(title, message);
+    } catch (notifyError) {
+      logger.info(`Could not send the "${title}" notification: ${notifyError}`);
     }
     throw error;
   }
-  return { booked };
+  return { booked, held };
 }

@@ -87,6 +87,41 @@ describe('transport', () => {
     expect(server.requests).toHaveLength(1);
   });
 
+  it('treats a 5xx like a transport failure on a GET and a PUT, with the same attempts and backoff', async () => {
+    const { gateway, clock, logger } = setup();
+    const t0 = clock.now();
+    server.script(ME, { status: 503 }, { status: 502 }, { status: 200, body: { id: 7, name: 'Sam Doe' } });
+    expect(await gateway.currentUser()).toEqual({ id: 7, name: 'Sam Doe' });
+    expect(server.requests).toHaveLength(3);
+    expect(clock.now() - t0).toBe(300 + 600);
+    expect(logger.lines).toEqual(['GET /users/me: HTTP 503, retry 1/3', 'GET /users/me: HTTP 502, retry 2/3']);
+
+    server.reset();
+    server.script(`PUT ${BASE}/reservations/5/checkIn`, { status: 500 });
+    const failure = await gateway.checkIn(5).catch((error) => error);
+    expect(failure).toBeInstanceOf(NetworkError);
+    expect(failure.message).toBe('PUT /reservations/5/checkIn: HTTP 500');
+    expect(server.requests).toHaveLength(4);
+  });
+
+  it('gives up on a persistent 5xx with a NetworkError naming the status', async () => {
+    const { gateway } = setup();
+    server.script(ME, { status: 502 });
+    const failure = await gateway.currentUser().catch((error) => error);
+    expect(failure).toBeInstanceOf(NetworkError);
+    expect(failure.message).toBe('GET /users/me: HTTP 502');
+    expect(server.requests).toHaveLength(4);
+  });
+
+  it('reports a 5xx on a POST as an unknown outcome after a single attempt', async () => {
+    const { gateway } = setup();
+    server.script(`POST ${BASE}/reservations`, { status: 502, body: '<html>' });
+    const failure = await gateway.reserve({ userId: 7, roomId: 1, centerId: 20, slot: { start: 1, end: 2 } }).catch((error) => error);
+    expect(failure).toBeInstanceOf(NetworkError);
+    expect(failure.message).toBe('POST /reservations: HTTP 502');
+    expect(server.requests).toHaveLength(1);
+  });
+
   it('fetches a new token after a 401 and repeats the request', async () => {
     const { gateway, allowLogin } = setup({ reLogin: false });
     server.script(ME, { status: 401 }, { status: 200, body: { id: 7, name: 'Sam Doe' } });
@@ -342,6 +377,17 @@ describe('reservation gateway', () => {
     expect(server.requests[0].query).toEqual({ limit: '1000', selector: 'rooms(name,area,type,metaData(points(x,y)))' });
   });
 
+  it('downloads the shapes of a floor once for the life of the gateway', async () => {
+    const { gateway } = setup();
+    const body = { rooms: [{ id: 1, area: 12.5, metaData: { points: [{ x: 0, y: 0 }] } }] };
+    server.script(`GET ${BASE}/floors/41`, { status: 200, body });
+    server.script(`GET ${BASE}/floors/42`, { status: 200, body: { rooms: [{ id: 2, area: 3, metaData: { points: [] } }] } });
+    const first = await gateway.shapes([41, 42]);
+    expect(await gateway.shapes([41, 42])).toEqual(first);
+    expect(await gateway.shapes([41])).toEqual([{ roomId: 1, area: 12.5, points: [{ x: 0, y: 0 }] }]);
+    expect(server.requests.map((r) => r.path)).toEqual([`${BASE}/floors/41`, `${BASE}/floors/42`]);
+  });
+
   it('keeps only the own reservations and maps them', async () => {
     const { gateway } = setup();
     const room = { id: 9, name: 'P9', type: { id: 30, name: 'Parking' } };
@@ -355,7 +401,7 @@ describe('reservation gateway', () => {
     });
     const result = await gateway.reservations(7, 5, 25);
     expect(result.map((r) => [r.id, r.checkedIn])).toEqual([[1, true], [2, false]]);
-    expect(result[0]).toEqual({ id: 1, start: 10, end: 20, checkedIn: true, room: { id: 9, name: 'P9', typeId: 30, typeName: 'Parking' } });
+    expect(result[0]).toEqual({ id: 1, start: 10, end: 20, checkedIn: true, room: { id: 9, name: 'P9', typeId: 30 } });
     expect(server.requests[0].query).toEqual({
       userId: '7',
       startDate: '5',
@@ -388,10 +434,10 @@ describe('reservation gateway', () => {
     expect(await gateway.reserve(req)).toEqual({ ok: false, code: 'reservations.error.Max_Lead_Time' });
     server.script(`POST ${BASE}/reservations`, { status: 409, body: { error: 'conflict' } });
     expect(await gateway.reserve(req)).toEqual({ ok: false, code: 'conflict' });
-    server.script(`POST ${BASE}/reservations`, { status: 502, body: '<html>' });
-    expect(await gateway.reserve(req)).toEqual({ ok: false, code: '502' });
-    server.script(`POST ${BASE}/reservations`, { status: 500, body: null });
-    expect(await gateway.reserve(req)).toEqual({ ok: false, code: '500' });
+    server.script(`POST ${BASE}/reservations`, { status: 404, body: '<html>' });
+    expect(await gateway.reserve(req)).toEqual({ ok: false, code: '404' });
+    server.script(`POST ${BASE}/reservations`, { status: 499, body: null });
+    expect(await gateway.reserve(req)).toEqual({ ok: false, code: '499' });
   });
 
   it('reports a failed check-in with its code', async () => {
@@ -455,12 +501,11 @@ describe('directory gateway', () => {
     });
   });
 
-  it('returns floors and all centers with their time zone', async () => {
+  it('returns all centers with their time zone', async () => {
     const { gateway } = setup();
     server.script(`GET ${BASE}/buildings/10`, {
       status: 200,
       body: {
-        floors: [{ id: 41, name: 'P-1', drawingAvailable: true }],
         centers: [
           { id: 20, name: 'Reservations', module: 'reservation', timeZone: { ID: 'Europe/Madrid' } },
           { id: 21, name: 'Visitors', module: 'visitors' },
@@ -468,9 +513,8 @@ describe('directory gateway', () => {
       },
     });
     const built = await gateway.building(10);
-    expect(server.requests[0].query).toEqual({ selector: 'centers(module,timeZone(ID)),floors(drawingAvailable)' });
+    expect(server.requests[0].query).toEqual({ selector: 'centers(module,timeZone(ID))' });
     expect(built).toEqual({
-      floors: [{ id: 41, name: 'P-1' }],
       centers: [
         { id: 20, name: 'Reservations', module: 'reservation', timeZone: 'Europe/Madrid' },
         { id: 21, name: 'Visitors', module: 'visitors', timeZone: null },
@@ -554,13 +598,14 @@ describe('sparse server data', () => {
       { id: 11, code: '', name: '' },
       { id: 12, code: 'X', name: 'Y' },
     ]);
-    server.script(`GET ${BASE}/buildings/10`, { status: 200, body: { floors: [{ id: 41 }], centers: [{ id: 20, module: 'reservation' }] } });
+    server.script(`GET ${BASE}/buildings/10`, { status: 200, body: { centers: [{ id: 20, module: 'reservation' }] } });
     expect(await gateway.building(10)).toEqual({
-      floors: [{ id: 41, name: '' }],
       centers: [{ id: 20, name: '', module: 'reservation', timeZone: null }],
     });
     server.script(`GET ${BASE}/floors`, { status: 200, body: [{ id: 41, rooms: [{ id: 1, reservable: true, type: { id: 30 } }] }] });
     expect(await gateway.floorRoomTypes(10)).toEqual([{ floorId: 41, floorName: '', types: [{ id: 30, name: '', count: 1 }] }]);
+    server.script(`GET ${BASE}/floors`, { status: 200, body: [{ id: 41, name: 'P-1', rooms: [{ id: 1, reservable: true }, { id: 2, reservable: true, type: { id: 30, name: 'Parking' } }] }] });
+    expect(await gateway.floorRoomTypes(10)).toEqual([{ floorId: 41, floorName: 'P-1', types: [{ id: 30, name: 'Parking', count: 1 }] }]);
     server.script(`GET ${BASE}/rooms/`, { status: 200, body: [{ id: 1 }, { id: 2, name: null }] });
     expect(await gateway.searchRooms('x')).toEqual([{ id: 1, name: '' }, { id: 2, name: '' }]);
   });
@@ -572,6 +617,15 @@ describe('sparse server data', () => {
     server.script(`GET ${BASE}/rooms`, { status: 200, body: [{ id: 1, type: { id: 30 } }] });
     expect((await gateway.rooms([42]))[0]?.name).toBe('');
     server.script(`GET ${BASE}/reservations`, { status: 200, body: [{ id: 1, startDate: 1, endDate: 2, room: { id: 9, type: { id: 30 } } }] });
-    expect((await gateway.reservations(7, 0, 5))[0]?.room).toEqual({ id: 9, name: '', typeId: 30, typeName: '' });
+    expect((await gateway.reservations(7, 0, 5))[0]?.room).toEqual({ id: 9, name: '', typeId: 30 });
+    server.script(`GET ${BASE}/reservations`, {
+      status: 200,
+      body: [
+        { id: 1, startDate: 1, endDate: 2 },
+        { id: 2, startDate: 1, endDate: 2, room: { id: 9, name: 'P9' } },
+        { id: 3, startDate: 1, endDate: 2, room: { id: 9, name: 'P9', type: { id: 30 } } },
+      ],
+    });
+    expect((await gateway.reservations(7, 0, 5)).map((r) => r.id)).toEqual([3]);
   });
 });

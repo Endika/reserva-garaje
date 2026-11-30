@@ -36,11 +36,10 @@ export function createDirectory(read) {
     async building(id) {
       const { body } = await read(
         `/buildings/${intId(id)}`,
-        { selector: 'centers(module,timeZone(ID)),floors(drawingAvailable)' },
-        (b) => isObject(b) && isObjectArray(b.floors) && isObjectArray(b.centers),
+        { selector: 'centers(module,timeZone(ID))' },
+        (b) => isObject(b) && isObjectArray(b.centers),
       );
       return {
-        floors: body.floors.map((/** @type {any} */ f) => ({ id: f.id, name: plain(f.name) })),
         centers: body.centers.map((/** @type {any} */ c) => ({
           id: c.id,
           name: plain(c.name),
@@ -60,7 +59,7 @@ export function createDirectory(read) {
         /** @type {Map<number,{id:number,name:string,count:number}>} */
         const types = new Map();
         for (const r of f.rooms) {
-          if (r.reservable !== true) continue;
+          if (r.reservable !== true || !r.type) continue;
           const t = types.get(r.type.id) ?? { id: r.type.id, name: plain(r.type.name), count: 0 };
           t.count++;
           types.set(t.id, t);

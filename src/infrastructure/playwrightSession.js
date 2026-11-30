@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { chromium, errors } from 'playwright';
-import { SessionExpiredError } from '../application/errors.js';
+import { NetworkError, SessionExpiredError } from '../application/errors.js';
 import { writeFileSecure } from './secureWrite.js';
 
 const IDENTIFIER_FIELD = 'input[name="identifier"], input[name="username"]';
@@ -68,7 +68,8 @@ export function createPlaywrightSession({ baseUrl, login, tls, stateFile, logger
         const value = request.headers()['x-access-token'];
         if (value && onBase(request.url())) token = value;
       });
-      await page.goto(`${baseUrl}/home.i`).catch(() => {});
+      let reachable = true;
+      await page.goto(`${baseUrl}/home.i`).catch(() => void (reachable = false));
       let deadline = Date.now() + (headless ? HEADLESS_WAIT_MS : SIGN_IN_WAIT_MS);
       let announced = false;
       while (!token && Date.now() < deadline) {
@@ -88,7 +89,9 @@ export function createPlaywrightSession({ baseUrl, login, tls, stateFile, logger
         }
         await page.waitForTimeout(500);
       }
-      if (!token) throw new SessionExpiredError('session expired (no token obtained)');
+      if (!token) {
+        throw reachable ? new SessionExpiredError('session expired (no token obtained)') : new NetworkError('could not reach iOffice');
+      }
       writeFileSecure(stateFile, JSON.stringify(await context.storageState()));
       return token;
     } catch (error) {

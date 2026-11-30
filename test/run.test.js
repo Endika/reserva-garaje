@@ -104,6 +104,13 @@ describe('runCommand', () => {
     expect(s.office.stored).toHaveLength(1);
   });
 
+  it('watch --date exits 0 when a space is already held', async () => {
+    const s = setup({ startMs: slot.opensAt + 3600000 });
+    hold(s, 1, 1);
+    expect(await s.run(['--watch', '--date', DATE])).toBe(0);
+    expect(s.office.reserveCalls.size).toBe(0);
+  });
+
   it('watch --date exits 1 when the slot has started and nothing is booked', async () => {
     const s = setup({ startMs: slot.start + 3600000 });
     expect(await s.run(['--watch', '--date', DATE])).toBe(1);

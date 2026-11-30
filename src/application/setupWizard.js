@@ -1,5 +1,6 @@
 import { parseBaseUrl, parseConfig } from '../domain/config.js';
-import { askChoice, askText, printable } from './prompts.js';
+import { printable } from '../domain/text.js';
+import { askChoice, askText } from './prompts.js';
 import { askSchedule, pickBuilding, pickCenter, pickDesk, pickRoomTypeAndFloors, pickSizes, resolveLeadMinutes } from './setupSteps.js';
 
 const TENANT = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/i;

@@ -83,15 +83,15 @@ describe('parseArgs', () => {
 
 describe('failureFor', () => {
   it.each([
-    [new UsageError('bad flag'), 64, `bad flag\n\n${HELP}`],
-    [new ConfigMissingError('x'), 2, 'No configuration found. Run `garaje --init` first.'],
-    [new ConfigError(['a: bad', 'b: bad']), 2, 'Invalid configuration:\na: bad\nb: bad'],
-    [new SessionExpiredError('GET /x: session rejected (HTTP 401)'), 2, 'Session expired or sign-in not completed. Run `garaje --login`.'],
-    [new NetworkError('GET /x: network failure (ECONNRESET)'), 1, 'Error: GET /x: network failure (ECONNRESET)'],
-    [new InputEndedError(), 1, 'Setup cancelled: no more input'],
-    [new Error('first line\n    at stack frame'), 1, 'Error: first line'],
-    ['text', 1, 'Error: text'],
-  ])('maps %s to code %i', (error, code, message) => {
-    expect(failureFor(error)).toEqual({ code, message });
+    [new UsageError('bad flag'), 64, `bad flag\n\n${HELP}`, false],
+    [new ConfigMissingError('x'), 2, 'No configuration found. Run `garaje --init` first.', false],
+    [new ConfigError(['a: bad', 'b: bad']), 2, 'Invalid configuration:\na: bad\nb: bad', false],
+    [new SessionExpiredError('GET /x: session rejected (HTTP 401)'), 2, 'Session expired or sign-in not completed. Run `garaje --login`.', true],
+    [new NetworkError('GET /x: network failure (ECONNRESET)'), 1, 'Error: GET /x: network failure (ECONNRESET)', true],
+    [new InputEndedError(), 1, 'Setup cancelled: no more input', true],
+    [new Error('first line\n    at stack frame'), 1, 'Error: first line', true],
+    ['text', 1, 'Error: text', true],
+  ])('maps %s to code %i', (error, code, message, announce) => {
+    expect(failureFor(error)).toEqual({ code, message, announce });
   });
 });
