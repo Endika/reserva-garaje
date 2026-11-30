@@ -34,14 +34,26 @@ const isNonEmptyString = (v) => typeof v === 'string' && v.trim() !== '';
 
 /** @param {string} timeZone */
 function isValidTimeZone(timeZone) {
-  // Stryker disable BlockStatement: emptying the catch returns undefined, still falsy
+  let valid = true;
   try {
     new Intl.DateTimeFormat('en-GB', { timeZone });
-    return true;
   } catch {
-    return false;
+    valid = false;
   }
-  // Stryker restore BlockStatement
+  return valid;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {string|null} origin plus path without trailing slashes, or null when unacceptable
+ */
+function parseBaseUrl(value) {
+  if (typeof value !== 'string') return null;
+  // The URL parser also strips surrounding whitespace.
+  if (!URL.canParse(value)) return null;
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
+  return url.origin + url.pathname.replace(/\/+$/, '');
 }
 
 /**
@@ -67,10 +79,8 @@ export function parseConfig(raw) {
     return {};
   };
 
-  const baseUrl = raw.baseUrl;
-  if (typeof baseUrl !== 'string' || !URL.canParse(baseUrl) || new URL(baseUrl).protocol !== 'https:') {
-    fail('baseUrl', 'must be an https URL');
-  }
+  const baseUrl = parseBaseUrl(raw.baseUrl);
+  if (baseUrl === null) fail('baseUrl', 'must be an https URL');
 
   const login = section(raw.login, 'login');
   const mode = login.mode ?? DEFAULTS.login.mode;
@@ -114,7 +124,7 @@ export function parseConfig(raw) {
   const minLengthM = parking.minLengthM ?? DEFAULTS.parking.minLengthM;
   const minWidthM = parking.minWidthM ?? DEFAULTS.parking.minWidthM;
   for (const [name, value] of [['minLengthM', minLengthM], ['minWidthM', minWidthM]]) {
-    if (value !== null && !(typeof value === 'number' && value > 0)) {
+    if (value !== null && !(Number.isFinite(value) && /** @type {number} */ (value) > 0)) {
       fail(`parking.${name}`, 'must be null or a positive number');
     }
   }
@@ -134,7 +144,7 @@ export function parseConfig(raw) {
 
   // Every field was validated above; the casts only inform the type checker.
   return /** @type {import('./types.js').Config} */ (/** @type {unknown} */ ({
-    baseUrl: /** @type {string} */ (baseUrl).replace(/\/+$/, ''),
+    baseUrl,
     login: { mode, email },
     tls: { extraCaFile, spkiAllowlist: [.../** @type {string[]} */ (spkiAllowlist)] },
     timeZone,

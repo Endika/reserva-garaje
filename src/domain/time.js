@@ -21,7 +21,6 @@ export function zonedMs(date, hhmm, timeZone) {
   });
   let guess = target;
   // Two passes: the offset at the first guess can differ across a DST change.
-  // Stryker disable next-line EqualityOperator: a third pass is a no-op
   for (let i = 0; i < 2; i++) {
     const p = Object.fromEntries(
       formatter.formatToParts(new Date(guess)).map((x) => [x.type, x.value]),

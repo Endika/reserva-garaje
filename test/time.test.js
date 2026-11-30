@@ -10,6 +10,8 @@ describe('zonedMs', () => {
     ['winter', '2026-12-09', '08:45', Date.UTC(2026, 11, 9, 7, 45)],
     ['summer', '2026-07-01', '08:45', Date.UTC(2026, 6, 1, 6, 45)],
     ['DST change day', '2026-03-29', '08:45', Date.UTC(2026, 2, 29, 6, 45)],
+    ['just after midnight on DST change day', '2026-03-29', '01:30', Date.UTC(2026, 2, 29, 0, 30)],
+    ['inside the spring-forward gap', '2026-03-29', '02:30', Date.UTC(2026, 2, 29, 1, 30)],
     ['day before DST change', '2026-03-28', '23:30', Date.UTC(2026, 2, 28, 22, 30)],
     ['zone west of UTC', '2026-12-09', '08:45', Date.UTC(2026, 11, 9, 13, 45), 'America/New_York'],
   ])('%s', (_name, date, hhmm, expected, zone = MADRID) => {

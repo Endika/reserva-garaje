@@ -12,6 +12,11 @@ describe('parseRules', () => {
     expect(parseRules(json)).toStrictEqual([{ type: 'MaxLeadTime', valueMinutes: 60, roomId: 5 }]);
   });
 
+  test('keeps the neighborhood id of a scoped rule', () => {
+    const json = '{"ruleList":[{"$type$":"MaxLeadTime","value":"60m","neighborhoodId":8}]}';
+    expect(parseRules(json)).toStrictEqual([{ type: 'MaxLeadTime', valueMinutes: 60, neighborhoodId: 8 }]);
+  });
+
   test.each([
     ['invalid JSON', 'not json'],
     ['null', null],
@@ -39,6 +44,10 @@ describe('leadMinutesFor', () => {
     ['type rule when the center has none', [], [rule(64800, 30)], 64800],
     ['type rule that omits the type id', [], [{ type: 'MaxLeadTime', valueMinutes: 64800 }], 64800],
     ['no rules', [], [], null],
+    ['room-scoped center rule is skipped', [{ type: 'MaxLeadTime', valueMinutes: 1, roomTypeId: 30, roomId: 5 }, rule(8640, 30)], [], 8640],
+    ['room-scoped type rule is ignored', [], [{ type: 'MaxLeadTime', valueMinutes: 1, roomId: 5 }], null],
+    ['neighborhood-scoped center rule is ignored', [{ type: 'MaxLeadTime', valueMinutes: 1, roomTypeId: 30, neighborhoodId: 8 }], [], null],
+    ['neighborhood-scoped type rule is ignored', [], [{ type: 'MaxLeadTime', valueMinutes: 1, neighborhoodId: 8 }], null],
     ['center rule for another type is ignored', [rule(8640, 31)], [], null],
     ['type rule for another type is ignored', [], [rule(64800, 31)], null],
     ['falls back past a center rule for another type', [rule(8640, 31)], [rule(64800, 30)], 64800],
