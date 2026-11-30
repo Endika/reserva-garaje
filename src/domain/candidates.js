@@ -38,10 +38,8 @@ export function selectCandidates(rooms, shapes, parking, slot) {
     const fp = shape ? footprint(shape) : null;
     if (needsSize) {
       if (!fp) continue;
-      // Stryker disable next-line ConditionalExpression: comparing against null coerces to 0 and footprints are always positive
-      if (minLengthM !== null && fp.lengthM < minLengthM) continue;
-      // Stryker disable next-line ConditionalExpression: comparing against null coerces to 0 and footprints are always positive
-      if (minWidthM !== null && fp.widthM < minWidthM) continue;
+      if (fp.lengthM < (minLengthM ?? 0)) continue;
+      if (fp.widthM < (minWidthM ?? 0)) continue;
     }
     const free = !room.busy.some((b) => b.start < slot.end && b.end > slot.start);
     kept.push({ candidate: { id: room.id, name: room.name, priority, free, footprint: fp }, floorRank: floorRank(room.floorId) });
