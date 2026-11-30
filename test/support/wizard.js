@@ -25,7 +25,7 @@ export function buildOffice(data = {}) {
     leadMinutes: 8640,
     directory: {
       buildings: data.buildings ?? [BUILDING, { id: 11, code: 'BCN1', name: 'Barcelona' }],
-      details: { 10: { floors: [], centers: data.centers ?? [PARKING_CENTER, MAINTENANCE_CENTER] } },
+      details: { 10: { centers: data.centers ?? [PARKING_CENTER, MAINTENANCE_CENTER] } },
       floorTypes: {
         10: data.floorTypes ?? [
           { floorId: 41, floorName: '-01', types: [parkingType(20)] },

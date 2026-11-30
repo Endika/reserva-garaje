@@ -214,7 +214,7 @@ describe('watchCancellations', () => {
     const startMs = s.clock.now();
     s.office.takeRoom(1, slot);
     const result = await watchCancellations(s.deps, { ...base, date: DATE });
-    expect(result).toEqual({ booked: [`${DATE} P1`] });
+    expect(result).toEqual({ booked: [`${DATE} P1`], held: false });
     expect(s.clock.now()).toBe(startMs + 60000);
     expect(s.notifier.sent).toEqual([{ title: 'Parking space booked', message: `P1 on ${DATE} 08:45-16:00` }]);
     expect(s.office.reserveCalls.get(1)).toBe(1);
@@ -230,7 +230,7 @@ describe('watchCancellations', () => {
   it('books each open day without an explicit date', async () => {
     const s = setup({ startMs: bothOpen });
     const result = await watchCancellations(s.deps, { ...base, date: null, stopAt: bothOpen + 1000 });
-    expect(result).toEqual({ booked: [`${DATE} P1`, `${OTHER_DATE} P1`] });
+    expect(result).toEqual({ booked: [`${DATE} P1`, `${OTHER_DATE} P1`], held: false });
     expect(s.office.stored.map((r) => r.start)).toEqual([slot.start, otherSlot.start]);
     expect(s.notifier.sent.map((n) => n.message)).toEqual([
       `P1 on ${DATE} 08:45-16:00`,
@@ -256,7 +256,7 @@ describe('watchCancellations', () => {
     const s = setup({ startMs: bothOpen });
     reserve(s, 1, 2, slot);
     const result = await watchCancellations(s.deps, { ...base, date: null, stopAt: bothOpen + 90000 });
-    expect(result).toEqual({ booked: [`${OTHER_DATE} P1`] });
+    expect(result).toEqual({ booked: [`${OTHER_DATE} P1`], held: false });
     expect(s.office.stored).toHaveLength(2);
     expect(s.clock.now()).toBe(bothOpen + 90000);
     expect(s.office.reserveCalls.get(1)).toBe(1);
@@ -268,7 +268,7 @@ describe('watchCancellations', () => {
     expect(s.clock.now()).toBe(bothOpen + 90000);
     const late = setup({ startMs: bothOpen });
     const result = await watchCancellations(late.deps, { ...base, date: null, stopAt: bothOpen });
-    expect(result).toEqual({ booked: [] });
+    expect(result).toEqual({ booked: [], held: false });
     expect(late.office.reservationQueries).toEqual([]);
   });
 
@@ -276,7 +276,7 @@ describe('watchCancellations', () => {
     const s = setup({ rooms: [room(1)], startMs: slot.start - 45000 });
     s.office.takeRoom(1, slot);
     const result = await watchCancellations(s.deps, { ...base, date: DATE });
-    expect(result).toEqual({ booked: [] });
+    expect(result).toEqual({ booked: [], held: false });
     expect(s.clock.now()).toBe(slot.start + 15000);
     expect(s.office.reserveCalls.size).toBe(0);
     expect(s.notifier.sent).toEqual([]);
@@ -285,14 +285,14 @@ describe('watchCancellations', () => {
   it('ends a single-day watch at the exact start instant', async () => {
     const s = setup({ startMs: slot.start });
     const result = await watchCancellations(s.deps, { ...base, date: DATE });
-    expect(result).toEqual({ booked: [] });
+    expect(result).toEqual({ booked: [], held: false });
     expect(s.office.reservationQueries).toEqual([]);
   });
 
   it('starts watching at the exact instant the window opens', async () => {
     const s = setup({ startMs: slot.opensAt });
     const result = await watchCancellations(s.deps, { ...base, date: DATE });
-    expect(result).toEqual({ booked: [`${DATE} P1`] });
+    expect(result).toEqual({ booked: [`${DATE} P1`], held: false });
     expect(s.clock.now()).toBe(slot.opensAt);
   });
 
@@ -300,7 +300,7 @@ describe('watchCancellations', () => {
     const startMs = slot.opensAt - 100000;
     const s = setup({ startMs });
     const result = await watchCancellations(s.deps, { ...base, date: DATE, stopAt: startMs + 90000 });
-    expect(result).toEqual({ booked: [] });
+    expect(result).toEqual({ booked: [], held: false });
     expect(s.clock.now()).toBe(startMs + 90000);
     expect(s.office.reservationQueries).toEqual([]);
     expect(s.office.reserveCalls.size).toBe(0);
@@ -310,7 +310,7 @@ describe('watchCancellations', () => {
     const s = setup({ startMs: slot.opensAt + 1000 });
     reserve(s, 1, 2, slot);
     const result = await watchCancellations(s.deps, { ...base, date: DATE });
-    expect(result).toEqual({ booked: [] });
+    expect(result).toEqual({ booked: [], held: true });
     expect(s.logger.lines).toEqual([`Already holding parking P2 on ${DATE}`]);
     expect(s.office.reserveCalls.size).toBe(0);
   });
@@ -318,7 +318,7 @@ describe('watchCancellations', () => {
   it('counts a dry-run booking without reserving or notifying, and lists the free rooms', async () => {
     const s = setup({ startMs: slot.opensAt + 1000 });
     const result = await watchCancellations(s.deps, { ...base, date: DATE, dryRun: true });
-    expect(result).toEqual({ booked: [`${DATE} P1`] });
+    expect(result).toEqual({ booked: [`${DATE} P1`], held: false });
     expect(s.logger.lines[0]).toBe(`${DATE}: 2 free (P1, P2)`);
     expect(s.office.stored).toEqual([]);
     expect(s.notifier.sent).toEqual([]);
@@ -327,7 +327,7 @@ describe('watchCancellations', () => {
   it('reports each day once in a multi-round dry run', async () => {
     const s = setup({ startMs: bothOpen });
     const result = await watchCancellations(s.deps, { ...base, date: null, dryRun: true, stopAt: bothOpen + 90000 });
-    expect(result).toEqual({ booked: [`${DATE} P1`, `${OTHER_DATE} P1`] });
+    expect(result).toEqual({ booked: [`${DATE} P1`, `${OTHER_DATE} P1`], held: false });
     expect(s.office.reserveCalls.size).toBe(0);
   });
 
@@ -335,7 +335,7 @@ describe('watchCancellations', () => {
     const s = setup({ startMs: slot.opensAt + 1000 });
     s.office.failNextCalls(1, () => new NetworkError('reset'));
     const result = await watchCancellations(s.deps, { ...base, date: DATE });
-    expect(result).toEqual({ booked: [`${DATE} P1`] });
+    expect(result).toEqual({ booked: [`${DATE} P1`], held: false });
     expect(s.logger.lines).toContain('Network error; retrying next round: reset');
     expect(s.clock.now()).toBe(slot.opensAt + 1000 + 30000);
   });
@@ -366,7 +366,7 @@ describe('watchCancellations', () => {
     });
     s.office.failNextReserveWithNetworkError({ stored: false });
     const result = await watchCancellations(s.deps, { ...base, date: DATE });
-    expect(result).toEqual({ booked: [`${DATE} P1`] });
+    expect(result).toEqual({ booked: [`${DATE} P1`], held: false });
     expect(s.notifier.sent).toHaveLength(1);
   });
 
@@ -381,7 +381,7 @@ describe('watchCancellations', () => {
     s.office.takeRoom(1, slot);
     s.office.takeRoom(1, otherSlot);
     const result = await watchCancellations(s.deps, { ...base, date: null, stopAt: bothOpen + 60000 });
-    expect(result).toEqual({ booked: [] });
+    expect(result).toEqual({ booked: [], held: false });
     expect(s.notifier.sent).toEqual([]);
   });
 
@@ -424,13 +424,27 @@ describe('watchCancellations', () => {
     });
     s.office.failNextCalls(1, () => new SessionExpiredError('expired'));
     await expect(watchCancellations(s.deps, { ...base, date: DATE })).rejects.toBeInstanceOf(SessionExpiredError);
-    expect(s.logger.lines.at(-1)).toBe('Could not send the session-expired notification: Error: no notification daemon');
+    expect(s.logger.lines.at(-1)).toBe('Could not send the "Session expired" notification: Error: no notification daemon');
   });
 
-  it('does not report other errors as an expired session', async () => {
+  it.each([
+    ['an Error', () => new Error(`${'x'.repeat(120)}\nsecond line`), 'x'.repeat(100)],
+    ['a short message', () => new TypeError('boom'), 'boom'],
+    ['a thrown string', () => /** @type {any} */ ('plain\nrest'), 'plain'],
+  ])('announces that the watch stopped on an unexpected error (%s) and rethrows it', async (_name, make, shown) => {
     const s = setup({ startMs: slot.opensAt + 1000 });
+    s.office.failNextCalls(1, make);
+    await expect(watchCancellations(s.deps, { ...base, date: DATE })).rejects.toBeDefined();
+    expect(s.notifier.sent).toEqual([{ title: 'Watch stopped', message: shown }]);
+  });
+
+  it('rethrows the original error when the Watch stopped notification fails', async () => {
+    const s = setup({
+      startMs: slot.opensAt + 1000,
+      notifier: { notify: async () => { throw new Error('no notification daemon'); } },
+    });
     s.office.failNextCalls(1, () => new Error('boom'));
     await expect(watchCancellations(s.deps, { ...base, date: DATE })).rejects.toThrow('boom');
-    expect(s.notifier.sent).toEqual([]);
+    expect(s.logger.lines.at(-1)).toBe('Could not send the "Watch stopped" notification: Error: no notification daemon');
   });
 });

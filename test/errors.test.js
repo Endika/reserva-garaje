@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigMissingError, NetworkError, SessionExpiredError } from '../src/application/errors.js';
+import { ConfigMissingError, InputEndedError, NetworkError, SessionExpiredError } from '../src/application/errors.js';
 
 describe('application errors', () => {
   it.each([
@@ -11,5 +11,12 @@ describe('application errors', () => {
     expect(error).toBeInstanceOf(Error);
     expect(error.name).toBe(name);
     expect(error.message).toBe('boom');
+  });
+
+  it('InputEndedError is an Error named after its class with a fixed message', () => {
+    const error = new InputEndedError();
+    expect(error).toBeInstanceOf(Error);
+    expect(error.name).toBe('InputEndedError');
+    expect(error.message).toBe('no more input');
   });
 });

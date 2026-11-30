@@ -33,14 +33,26 @@ function restart(argv, childEnv, options) {
 }
 
 /**
+ * @param {Record<string,string|undefined>} env
+ * @param {{baseUrl:string, login:import('../domain/types.js').LoginConfig, tls:import('../domain/types.js').TlsConfig, notify:'auto'|'none'}} connection
+ * @param {import('../application/ports.js').Logger} [logger]
+ */
+function buildPorts(env, { baseUrl, login, tls, notify }, logger = createFileLogger(join(ROOT, 'logs'), systemClock)) {
+  const clock = systemClock;
+  const notifier = createNotifier(notifierKind(detectEnvironment(env, notify)), { run: runCommandLine });
+  const session = createPlaywrightSession({ baseUrl, login, tls, stateFile: join(ROOT, '.session.json'), logger, notifier });
+  const gateway = createIofficeGateway({ baseUrl, session, clock, logger, reLogin: login.mode === 'okta-push' });
+  return { clock, logger, notifier, session, gateway };
+}
+
+/**
  * @param {string[]} argv
  * @param {Record<string,string|undefined>} env
  * @param {{entry?:string}} options
  * @returns {Promise<number>}
  */
 async function init(argv, env, options) {
-  const clock = systemClock;
-  const logger = createFileLogger(join(ROOT, 'logs'), clock);
+  const logger = createFileLogger(join(ROOT, 'logs'), systemClock);
   const prompter = createReadlinePrompter();
   try {
     return await runInit({
@@ -49,21 +61,7 @@ async function init(argv, env, options) {
       say: (text) => void process.stdout.write(`${text}\n`),
       logger,
       connect: async (connection) => {
-        const session = createPlaywrightSession({
-          baseUrl: connection.baseUrl,
-          login: connection.login,
-          tls: connection.tls,
-          stateFile: join(ROOT, '.session.json'),
-          logger,
-          notifier: createNotifier(notifierKind(detectEnvironment(env, 'auto')), { run: runCommandLine }),
-        });
-        const gateway = createIofficeGateway({
-          baseUrl: connection.baseUrl,
-          session,
-          clock,
-          logger,
-          reLogin: connection.login.mode === 'okta-push',
-        });
+        const { gateway } = buildPorts(env, { ...connection, notify: 'auto' }, logger);
         return { directory: gateway, gateway };
       },
       needsRestart: (connection) => Boolean(connection.tls.extraCaFile) && !env.NODE_EXTRA_CA_CERTS,
@@ -90,6 +88,8 @@ async function init(argv, env, options) {
  * @returns {Promise<number>}
  */
 export async function main(argv, env, options = {}) {
+  /** @type {ReturnType<typeof buildPorts>|null} */
+  let ports = null;
   try {
     const args = parseArgs(argv);
     if (args.command === 'help') {
@@ -104,28 +104,19 @@ export async function main(argv, env, options = {}) {
     if (config.tls.extraCaFile && !env.NODE_EXTRA_CA_CERTS) {
       return restart(argv, { ...env, NODE_EXTRA_CA_CERTS: config.tls.extraCaFile }, options);
     }
-    const clock = systemClock;
-    const logger = createFileLogger(join(ROOT, 'logs'), clock);
-    const notifier = createNotifier(notifierKind(detectEnvironment(env, config.notify)), { run: runCommandLine });
-    const session = createPlaywrightSession({
-      baseUrl: config.baseUrl,
-      login: config.login,
-      tls: config.tls,
-      stateFile: join(ROOT, '.session.json'),
-      logger,
-      notifier,
-    });
-    const gateway = createIofficeGateway({
-      baseUrl: config.baseUrl,
-      session,
-      clock,
-      logger,
-      reLogin: config.login.mode === 'okta-push',
-    });
-    return await runCommand({ gateway, session, clock, logger, notifier }, config, args);
+    ports = buildPorts(env, config);
+    return await runCommand(ports, config, args);
   } catch (error) {
-    const { code, message } = failureFor(error);
+    const { code, message, announce } = failureFor(error);
     process.stderr.write(`${message}\n`);
+    if (announce && ports) {
+      try {
+        ports.logger.info(message);
+        await ports.notifier.notify('garaje failed', message);
+      } catch {
+        // The message is already on stderr; a broken notifier must not change the exit code.
+      }
+    }
     return code;
   }
 }

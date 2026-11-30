@@ -1,9 +1,10 @@
-import { bookingSlot } from '../domain/time.js';
+import { bookingSlot, formatLocal } from '../domain/time.js';
 import { selectCandidates } from '../domain/candidates.js';
 import { NetworkError } from './errors.js';
 
 const DAY_MS = 86400000;
 export const LEAD_TIME_GRACE_MS = 20000;
+const EARLY_STOP_MS = 5000;
 
 /**
  * @param {{gateway: import('./ports.js').ReservationGateway}} deps
@@ -141,6 +142,10 @@ export async function bookParking({ gateway, clock, logger, notifier }, input) {
     if (outcome.networkError) await clock.sleep(500);
     if (outcome.leadTimeClosed) {
       if (clock.now() > slot.opensAt + LEAD_TIME_GRACE_MS) break;
+      if (clock.now() < slot.opensAt - EARLY_STOP_MS) {
+        logger.info(`Booking window opens ${formatLocal(slot.opensAt, config.timeZone)}`);
+        break;
+      }
       await clock.sleep(250);
     } else {
       for (const id of outcome.refusedIds) refused.add(id);

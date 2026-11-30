@@ -3,7 +3,7 @@ import { NetworkError } from '../src/application/errors.js';
 import { bookDesk } from '../src/application/bookDesk.js';
 import { attemptBooking, bookParking, existingParking, loadCandidates } from '../src/application/bookParking.js';
 import { runScheduledBooking } from '../src/application/scheduledBooking.js';
-import { bookingSlot } from '../src/domain/time.js';
+import { bookingSlot, formatLocal } from '../src/domain/time.js';
 import { makeConfig } from './support/config.js';
 import { createFakeIoffice } from './support/fakeIoffice.js';
 import { createFakeClock, createMemoryLogger, createRecordingNotifier } from './support/fakes.js';
@@ -109,11 +109,30 @@ describe('bookParking', () => {
 
   it('gives up retrying after the retry window', async () => {
     const config = makeConfig({ retryWindowSeconds: 2 });
-    const s = setup({ config, startOffsetMs: -60000 });
+    const s = setup({ config, startOffsetMs: -4000 });
     const result = await bookParking(s.deps, input(s));
     expect(result.booked).toBe(false);
-    expect(s.clock.now()).toBe(s.slot.opensAt - 60000 + 2000);
+    expect(s.clock.now()).toBe(s.slot.opensAt - 4000 + 2000);
     expect(s.office.reserveCalls.get(1)).toBe(8);
+  });
+
+  it('stops at once when the window is more than 5 s away, instead of polling', async () => {
+    const s = setup({ startOffsetMs: -60000 });
+    const result = await bookParking(s.deps, input(s));
+    expect(result).toEqual({ booked: false, already: false });
+    expect(s.office.reserveCalls.get(1)).toBe(1);
+    expect(s.clock.now()).toBe(s.slot.opensAt - 60000);
+    expect(s.logger.lines).toContain(`Booking window opens ${formatLocal(s.slot.opensAt, s.config.timeZone)}`);
+    expect(s.notifier.sent.map((n) => n.title)).toEqual(['Parking booking failed']);
+  });
+
+  it.each([
+    [-5000, true],
+    [-5001, false],
+  ])('keeps retrying exactly at the 5 s boundary (offset %i)', async (startOffsetMs, retries) => {
+    const s = setup({ startOffsetMs });
+    await bookParking(s.deps, input(s));
+    expect((s.office.reserveCalls.get(1) ?? 0) > 1).toBe(retries);
   });
 
   it.each([

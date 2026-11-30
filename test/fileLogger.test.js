@@ -23,6 +23,17 @@ describe('createFileLogger', () => {
     expect(readFileSync(join(dir, '2026-12-03.log'), 'utf8')).toBe('[2026-12-03T00:00:00.000Z] second\n');
   });
 
+  it('strips control characters from the console and the file', () => {
+    const dir = join(root, 'controls');
+    /** @type {string[]} */
+    const printed = [];
+    const logger = createFileLogger(dir, createFakeClock(Date.parse('2026-12-04T10:00:00Z')), { write: (text) => printed.push(text) });
+    logger.info('room \u001b[31mP1\u001b[0m\nforged line\u0085');
+    const expected = '[2026-12-04T10:00:00.000Z] room [31mP1[0mforged line\n';
+    expect(printed).toEqual([expected]);
+    expect(readFileSync(join(dir, '2026-12-04.log'), 'utf8')).toBe(expected);
+  });
+
   it('still prints the line when the log file cannot be written', () => {
     const blocker = join(root, 'a-file');
     writeFileSync(blocker, 'x');

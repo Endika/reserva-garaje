@@ -41,7 +41,7 @@ export async function runCommand({ gateway, session, clock, logger, notifier }, 
         dryRun: args.dryRun,
         stopAt: null,
       });
-      return result.booked.length > 0 ? 0 : 1;
+      return result.booked.length > 0 || result.held ? 0 : 1;
     }
     case 'checkin': {
       const user = await gateway.currentUser();

@@ -48,6 +48,12 @@ export function createIofficeGateway({ baseUrl, session, clock, logger, reLogin,
     const hasBody = body !== undefined;
     const payload = hasBody ? JSON.stringify(body) : undefined;
     const maxAttempts = method === 'POST' ? 1 : ATTEMPTS;
+    /** @param {number} n @param {string} what */
+    const backOff = async (n, what) => {
+      if (n >= maxAttempts) throw new NetworkError(`${method} ${path}: ${what}`);
+      logger.info(`${method} ${path}: ${what}, retry ${n}/${ATTEMPTS - 1}`);
+      await clock.sleep(300 * n);
+    };
     for (let n = 1; ; n++) {
       let res;
       let text;
@@ -71,9 +77,12 @@ export function createIofficeGateway({ baseUrl, session, clock, logger, reLogin,
       } catch (error) {
         const failure = /** @type {any} */ (error);
         const reason = failure.cause?.code ?? failure.name;
-        if (n >= maxAttempts) throw new NetworkError(`${method} ${path}: network failure (${reason})`);
-        logger.info(`${method} ${path}: network failure (${reason}), retry ${n}/${ATTEMPTS - 1}`);
-        await clock.sleep(300 * n);
+        await backOff(n, `network failure (${reason})`);
+        continue;
+      }
+      if (res.status >= 500) {
+        // A server error is transient; for a POST the outcome is unknown, which the caller handles as a network failure.
+        await backOff(n, `HTTP ${res.status}`);
         continue;
       }
       /** @type {any} */
@@ -117,6 +126,8 @@ export function createIofficeGateway({ baseUrl, session, clock, logger, reLogin,
   const outcome = (res) =>
     res.ok ? { ok: true } : { ok: false, code: res.body?.errorDescription || res.body?.error || String(res.status) };
 
+  /** Floor plans do not change while the process runs. @type {Map<number, import('../domain/types.js').RoomShape[]>} */
+  const shapeCache = new Map();
   const meQuery = { selector: 'id,name' };
   const hasId = (/** @type {any} */ b) => isObject(b) && typeof b.id === 'number';
 
@@ -169,17 +180,23 @@ export function createIofficeGateway({ baseUrl, session, clock, logger, reLogin,
     async shapes(floorIds) {
       const out = [];
       for (const f of floorIds) {
-        const { body } = await read(
-          `/floors/${intId(f)}`,
-          { limit: 1000, selector: 'rooms(name,area,type,metaData(points(x,y)))' },
-          (b) => isObject(b) && isObjectArray(b.rooms),
-        );
-        for (const r of body.rooms) {
-          const points = r.metaData?.points;
-          if (typeof r.area === 'number' && Array.isArray(points)) {
-            out.push({ roomId: r.id, area: r.area, points: points.map((/** @type {any} */ p) => ({ x: p.x, y: p.y })) });
+        let floor = shapeCache.get(f);
+        if (floor === undefined) {
+          const { body } = await read(
+            `/floors/${intId(f)}`,
+            { limit: 1000, selector: 'rooms(name,area,type,metaData(points(x,y)))' },
+            (b) => isObject(b) && isObjectArray(b.rooms),
+          );
+          floor = [];
+          for (const r of body.rooms) {
+            const points = r.metaData?.points;
+            if (typeof r.area === 'number' && Array.isArray(points)) {
+              floor.push({ roomId: r.id, area: r.area, points: points.map((/** @type {any} */ p) => ({ x: p.x, y: p.y })) });
+            }
           }
+          shapeCache.set(f, floor);
         }
+        out.push(...floor);
       }
       return out;
     },
@@ -196,13 +213,13 @@ export function createIofficeGateway({ baseUrl, session, clock, logger, reLogin,
         isObjectArray,
       );
       return body
-        .filter((/** @type {any} */ r) => !r.user || r.user.id === userId)
+        .filter((/** @type {any} */ r) => r.room?.type && (!r.user || r.user.id === userId))
         .map((/** @type {any} */ r) => ({
           id: r.id,
           start: r.startDate,
           end: r.endDate,
           checkedIn: Boolean(r.checkedIn),
-          room: { id: r.room.id, name: plain(r.room.name), typeId: r.room.type.id, typeName: plain(r.room.type.name) },
+          room: { id: r.room.id, name: plain(r.room.name), typeId: r.room.type.id },
         }));
     },
 
