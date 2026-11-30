@@ -1,9 +1,11 @@
-export function createFakeClock(/** @type {number} */ startMs) {
+export function createFakeClock(/** @type {number} */ startMs, /** @type {(sleeps:number)=>void} */ onSleep = () => {}) {
   let current = startMs;
+  let sleeps = 0;
   return {
     now: () => current,
     sleep: async (/** @type {number} */ ms) => {
       current += ms;
+      onSleep(++sleeps);
     },
     advance: (/** @type {number} */ ms) => {
       current += ms;
