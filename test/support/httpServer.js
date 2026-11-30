@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 
 /**
- * @typedef {{status?:number, body?:unknown, headers?:Record<string,string>, destroy?:boolean}} Scripted
+ * @typedef {{status?:number, body?:unknown, headers?:Record<string,string>, destroy?:boolean, noDate?:boolean}} Scripted
  * @typedef {{method:string, path:string, query:Record<string,string>, headers:Record<string,string|string[]|undefined>, body:any}} Recorded
  */
 
@@ -30,6 +30,7 @@ export async function startHttpServer() {
         req.socket.destroy();
         return;
       }
+      if (next?.noDate) res.sendDate = false;
       res.writeHead(next?.status ?? 404, { 'content-type': 'application/json', ...next?.headers });
       res.end(next?.body === undefined ? '' : JSON.stringify(next.body));
     });

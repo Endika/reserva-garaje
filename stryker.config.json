@@ -7,6 +7,7 @@
     "!src/application/ports.js",
     "src/cli/args.js",
     "src/infrastructure/iofficeGateway.js",
+    "src/infrastructure/iofficeDirectory.js",
     "src/infrastructure/notifiers.js"
   ],
   "thresholds": { "break": 100 },

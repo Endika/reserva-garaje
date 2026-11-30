@@ -1,11 +1,11 @@
 import { NetworkError, SessionExpiredError } from '../application/errors.js';
 import { sizeLabelOf } from '../domain/candidates.js';
-import { parseRules } from '../domain/leadTime.js';
+import { createDirectory, intId, isObject, isObjectArray } from './iofficeDirectory.js';
 
 const API = '/external/api/rest/v2';
 const ATTEMPTS = 4;
 const TIMEOUT_MS = 15000;
-const PAGE_SIZE = 100;
+const rejectsToken = (/** @type {number} */ status) => status === 401 || (status >= 300 && status < 400);
 
 /**
  * @param {{
@@ -19,11 +19,11 @@ const PAGE_SIZE = 100;
  * @returns {import('../application/ports.js').ReservationGateway & import('../application/ports.js').DirectoryGateway}
  */
 export function createIofficeGateway({ baseUrl, session, clock, logger, reLogin, fetchImpl = fetch }) {
-  const root = baseUrl + API;
-  /** @type {string|null} */
-  let cachedToken = null;
+  const root = baseUrl.replace(/\/+$/, '') + API;
+  /** @type {Promise<string>|null} */
+  let pendingToken = null;
 
-  const token = async () => (cachedToken ??= await session.token({ allowLogin: true }));
+  const token = () => (pendingToken ??= session.token({ allowLogin: true }));
 
   /**
    * @param {string} method
@@ -35,37 +35,49 @@ export function createIofficeGateway({ baseUrl, session, clock, logger, reLogin,
   async function attempt(method, path, query, body, accessToken) {
     const url = `${root}${path}?${new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]))}`;
     const hasBody = body !== undefined;
+    const payload = hasBody ? JSON.stringify(body) : undefined;
     const maxAttempts = method === 'POST' ? 1 : ATTEMPTS;
     for (let n = 1; ; n++) {
+      let res;
+      let text;
+      let t0;
+      let t1;
       try {
-        const res = await fetchImpl(url, {
+        t0 = clock.now();
+        res = await fetchImpl(url, {
           method,
           headers: {
             'x-access-token': accessToken,
             accept: 'application/json',
             ...(hasBody ? { 'content-type': 'application/json;charset=UTF-8' } : {}),
           },
-          body: hasBody ? JSON.stringify(body) : undefined,
+          body: payload,
+          redirect: 'manual',
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
-        const text = await res.text();
-        /** @type {any} */
-        let parsed = text;
-        try {
-          parsed = JSON.parse(text);
-        } catch {
-          // keep the raw text
-        }
-        return { ok: res.ok, status: res.status, body: parsed, headers: res.headers };
-      } catch {
-        if (n >= maxAttempts) throw new NetworkError(`${method} ${path}: network failure`);
-        logger.info(`${method} ${path}: network failure, retry ${n}/${ATTEMPTS - 1}`);
+        text = await res.text();
+        t1 = clock.now();
+      } catch (error) {
+        const failure = /** @type {any} */ (error);
+        const reason = failure.cause?.code ?? failure.name;
+        if (n >= maxAttempts) throw new NetworkError(`${method} ${path}: network failure (${reason})`);
+        logger.info(`${method} ${path}: network failure (${reason}), retry ${n}/${ATTEMPTS - 1}`);
         await clock.sleep(300 * n);
+        continue;
       }
+      /** @type {any} */
+      let parsed = text;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        // keep the raw text
+      }
+      return { ok: res.ok, status: res.status, body: parsed, headers: res.headers, t0, t1 };
     }
   }
 
   /**
+   * A redirect is treated like a rejected token: fetch never follows it, so the token cannot leave this origin.
    * @param {string} method
    * @param {string} path
    * @param {Record<string,string|number|boolean>} [query]
@@ -73,56 +85,62 @@ export function createIofficeGateway({ baseUrl, session, clock, logger, reLogin,
    */
   async function send(method, path, query = {}, body = undefined) {
     let res = await attempt(method, path, query, body, await token());
-    if (res.status === 401) {
-      cachedToken = await session.token({ allowLogin: reLogin });
-      res = await attempt(method, path, query, body, cachedToken);
-      if (res.status === 401) throw new SessionExpiredError(`${method} ${path}: session rejected`);
+    if (rejectsToken(res.status)) {
+      pendingToken = session.token({ allowLogin: reLogin });
+      res = await attempt(method, path, query, body, await pendingToken);
+      if (rejectsToken(res.status)) {
+        throw new SessionExpiredError(`${method} ${path}: session rejected`);
+      }
     }
     return res;
   }
 
-  /**
-   * @param {string} path
-   * @param {Record<string,string|number|boolean>} [query]
-   */
-  async function read(path, query) {
+  /** @type {import('./iofficeDirectory.js').Read} */
+  async function read(path, query, check) {
     const res = await send('GET', path, query);
     if (!res.ok) throw new Error(`GET ${path}: HTTP ${res.status}`);
-    return { body: res.body, headers: res.headers };
+    if (!check(res.body)) throw new Error(`GET ${path}: unexpected response`);
+    return res;
   }
 
   /** @param {{ok:boolean,status:number,body:any}} res @returns {import('../application/ports.js').ReserveResult} */
   const outcome = (res) =>
-    res.ok
-      ? { ok: true }
-      : { ok: false, code: res.body?.errorDescription || res.body?.error || String(res.status) };
+    res.ok ? { ok: true } : { ok: false, code: res.body?.errorDescription || res.body?.error || String(res.status) };
 
   const meQuery = { selector: 'id,name' };
+  const hasId = (/** @type {any} */ b) => isObject(b) && typeof b.id === 'number';
 
   return {
+    ...createDirectory(read),
+
     async currentUser() {
-      const { body } = await read('/users/me', meQuery);
+      const { body } = await read('/users/me', meQuery, hasId);
       return { id: body.id, name: body.name };
     },
 
     async serverOffsetMs() {
       await token();
-      const t0 = clock.now();
-      const { headers } = await read('/users/me', meQuery);
-      const t1 = clock.now();
-      return Date.parse(String(headers.get('date'))) - (t0 + t1) / 2;
+      const { headers, t0, t1 } = await read('/users/me', meQuery, hasId);
+      const offset = Date.parse(String(headers.get('date'))) - (t0 + t1) / 2;
+      if (Number.isFinite(offset)) return offset;
+      logger.info('server clock offset unavailable, assuming 0');
+      return 0;
     },
 
     async rooms(floorIds) {
       const out = [];
       for (const f of floorIds) {
-        const { body } = await read('/rooms', {
-          floorId: f,
-          includeReservable: true,
-          includeNonReservable: false,
-          limit: 1000,
-          selector: 'name,longDescription,description,type,anonymousReservations(startDate,endDate)',
-        });
+        const { body } = await read(
+          '/rooms',
+          {
+            floorId: f,
+            includeReservable: true,
+            includeNonReservable: false,
+            limit: 1000,
+            selector: 'name,longDescription,description,type,anonymousReservations(startDate,endDate)',
+          },
+          isObjectArray,
+        );
         for (const r of body) {
           out.push({
             id: r.id,
@@ -141,10 +159,11 @@ export function createIofficeGateway({ baseUrl, session, clock, logger, reLogin,
     async shapes(floorIds) {
       const out = [];
       for (const f of floorIds) {
-        const { body } = await read(`/floors/${f}`, {
-          limit: 1000,
-          selector: 'rooms(name,area,type,metaData(points(x,y)))',
-        });
+        const { body } = await read(
+          `/floors/${intId(f)}`,
+          { limit: 1000, selector: 'rooms(name,area,type,metaData(points(x,y)))' },
+          (b) => isObject(b) && isObjectArray(b.rooms),
+        );
         for (const r of body.rooms) {
           const points = r.metaData?.points;
           if (typeof r.area === 'number' && Array.isArray(points)) {
@@ -156,12 +175,16 @@ export function createIofficeGateway({ baseUrl, session, clock, logger, reLogin,
     },
 
     async reservations(userId, fromMs, toMs) {
-      const { body } = await read('/reservations', {
-        userId,
-        startDate: fromMs,
-        endDate: toMs,
-        selector: 'startDate,endDate,checkedIn,checkedOut,user(id),room(name,type)',
-      });
+      const { body } = await read(
+        '/reservations',
+        {
+          userId,
+          startDate: fromMs,
+          endDate: toMs,
+          selector: 'startDate,endDate,checkedIn,checkedOut,user(id),room(name,type)',
+        },
+        isObjectArray,
+      );
       return body
         .filter((/** @type {any} */ r) => !r.user || r.user.id === userId)
         .map((/** @type {any} */ r) => ({
@@ -191,80 +214,7 @@ export function createIofficeGateway({ baseUrl, session, clock, logger, reLogin,
     },
 
     async checkIn(reservationId) {
-      return outcome(await send('PUT', `/reservations/${reservationId}/checkIn`));
-    },
-
-    async buildings() {
-      const { body } = await read('/buildings', {
-        includeNonReservable: false,
-        includeReservable: true,
-        limit: 5000,
-        module: 'reservation',
-        orderBy: 'name',
-        selector: 'code',
-      });
-      return body.map((/** @type {any} */ b) => ({ id: b.id, code: b.code, name: b.name }));
-    },
-
-    async building(id) {
-      const { body } = await read(`/buildings/${id}`, { selector: 'centers(module,timeZone(ID)),floors(drawingAvailable)' });
-      return {
-        floors: body.floors.map((/** @type {any} */ f) => ({ id: f.id, name: f.name })),
-        centers: body.centers.map((/** @type {any} */ c) => ({
-          id: c.id,
-          name: c.name,
-          module: c.module,
-          timeZone: c.timeZone?.ID ?? null,
-        })),
-      };
-    },
-
-    async floorRoomTypes(buildingId) {
-      const { body } = await read('/floors', {
-        buildingId,
-        hasReservable: true,
-        orderBy: 'name',
-        selector: 'rooms(reservable,type)',
-      });
-      return body.map((/** @type {any} */ f) => {
-        /** @type {Map<number,{id:number,name:string,count:number}>} */
-        const types = new Map();
-        for (const r of f.rooms) {
-          if (r.reservable !== true) continue;
-          const t = types.get(r.type.id) ?? { id: r.type.id, name: r.type.name, count: 0 };
-          t.count++;
-          types.set(t.id, t);
-        }
-        return { floorId: f.id, floorName: f.name, types: [...types.values()] };
-      });
-    },
-
-    async centerRules(centerId) {
-      const { body } = await read(`/centers/${centerId}`, { selector: 'rules' });
-      return parseRules(body.rules);
-    },
-
-    async typeRules(roomTypeId) {
-      for (let startAt = 0; ; startAt += PAGE_SIZE) {
-        const { body } = await read('/rooms/types', {
-          limit: PAGE_SIZE,
-          selector: 'rules',
-          ...(startAt > 0 ? { startAt } : {}),
-        });
-        const found = body.find((/** @type {any} */ t) => t.id === roomTypeId);
-        if (found) return parseRules(found.rules);
-        if (body.length !== PAGE_SIZE) return [];
-      }
-    },
-
-    async searchRooms(text) {
-      const { body } = await read('/rooms/', {
-        limit: 50,
-        includeNonReservable: false,
-        includeReservable: true,
-        search: text,
-      });
-      return body.map((/** @type {any} */ r) => ({ id: r.id, name: r.name }));
+      return outcome(await send('PUT', `/reservations/${intId(reservationId)}/checkIn`));
     },
   };
 }
