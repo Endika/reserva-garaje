@@ -97,14 +97,15 @@ export function parseArgs(argv) {
 /**
  * The one place that turns a failure into an exit code and a message for stderr.
  * @param {unknown} error
+ * @param {string} [command] the parsed command; a watch announces its own failures
  * @returns {{code:number, message:string, announce:boolean}} `announce`: nobody is at a terminal to read it, so log it and send a notification
  */
-export function failureFor(error) {
+export function failureFor(error, command) {
   if (error instanceof UsageError) return { code: 64, message: `${error.message}\n\n${HELP}`, announce: false };
   if (error instanceof ConfigMissingError) return { code: 2, message: 'No configuration found. Run `garaje --init` first.', announce: false };
   if (error instanceof ConfigError) return { code: 2, message: error.message, announce: false };
-  if (error instanceof SessionExpiredError) return { code: 2, message: 'Session expired or sign-in not completed. Run `garaje --login`.', announce: true };
-  if (error instanceof InputEndedError) return { code: 1, message: `Setup cancelled: ${error.message}`, announce: true };
+  if (error instanceof SessionExpiredError) return { code: 2, message: 'Session expired or sign-in not completed. Run `garaje --login`.', announce: command !== 'watch' };
+  if (error instanceof InputEndedError) return { code: 1, message: `Setup cancelled: ${error.message}`, announce: false };
   const text = error instanceof Error ? error.message : String(error);
-  return { code: 1, message: `Error: ${text.split('\n')[0]}`, announce: true };
+  return { code: 1, message: `Error: ${text.split('\n')[0]}`, announce: command !== 'watch' };
 }

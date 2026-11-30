@@ -90,8 +90,11 @@ async function init(argv, env, options) {
 export async function main(argv, env, options = {}) {
   /** @type {ReturnType<typeof buildPorts>|null} */
   let ports = null;
+  /** @type {string|undefined} */
+  let command;
   try {
     const args = parseArgs(argv);
+    command = args.command;
     if (args.command === 'help') {
       process.stdout.write(HELP);
       return 0;
@@ -107,14 +110,15 @@ export async function main(argv, env, options = {}) {
     ports = buildPorts(env, config);
     return await runCommand(ports, config, args);
   } catch (error) {
-    const { code, message, announce } = failureFor(error);
-    process.stderr.write(`${message}\n`);
+    const { code, message, announce } = failureFor(error, command);
+    // The logger prints to the terminal too, so the message goes out once.
+    if (ports) ports.logger.info(message);
+    else process.stderr.write(`${message}\n`);
     if (announce && ports) {
       try {
-        ports.logger.info(message);
         await ports.notifier.notify('garaje failed', message);
       } catch {
-        // The message is already on stderr; a broken notifier must not change the exit code.
+        // The message is already logged; a broken notifier must not change the exit code.
       }
     }
     return code;
