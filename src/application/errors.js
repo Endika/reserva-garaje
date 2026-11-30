@@ -21,3 +21,10 @@ export class ConfigMissingError extends Error {
     this.name = 'ConfigMissingError';
   }
 }
+
+export class InputEndedError extends Error {
+  constructor() {
+    super('no more input');
+    this.name = 'InputEndedError';
+  }
+}

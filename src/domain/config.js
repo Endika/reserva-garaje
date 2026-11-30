@@ -48,13 +48,70 @@ export function isValidTimeZone(timeZone) {
  * @param {unknown} value
  * @returns {string|null} origin plus path without trailing slashes, or null when unacceptable
  */
-function parseBaseUrl(value) {
+export function parseBaseUrl(value) {
   if (typeof value !== 'string') return null;
   // The URL parser also strips surrounding whitespace.
   if (!URL.canParse(value)) return null;
   const url = new URL(value);
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
   return url.origin + url.pathname.replace(/\/+$/, '');
+}
+
+/**
+ * @param {unknown} value
+ * @param {string} path
+ * @param {(path:string, message:string) => unknown} fail
+ * @returns {Record<string, unknown>}
+ */
+function section(value, path, fail) {
+  if (value === undefined) return {};
+  if (isObject(value)) return value;
+  fail(path, 'must be an object');
+  return {};
+}
+
+/**
+ * @param {Record<string, unknown>} raw
+ * @param {(path:string, message:string) => unknown} fail
+ */
+function readConnection(raw, fail) {
+  const baseUrl = parseBaseUrl(raw.baseUrl);
+  if (baseUrl === null) fail('baseUrl', 'must be an https URL');
+
+  const loginRaw = section(raw.login, 'login', fail);
+  const mode = loginRaw.mode ?? DEFAULTS.login.mode;
+  const email = loginRaw.email ?? DEFAULTS.login.email;
+  if (mode !== 'manual' && mode !== 'okta-push') fail('login.mode', 'must be "manual" or "okta-push"');
+  else if (mode === 'okta-push' && !isNonEmptyString(email)) fail('login.email', 'is required when mode is "okta-push"');
+  else if (email !== null && typeof email !== 'string') fail('login.email', 'must be a string or null');
+
+  const tlsRaw = section(raw.tls, 'tls', fail);
+  const extraCaFile = tlsRaw.extraCaFile ?? DEFAULTS.tls.extraCaFile;
+  const spkiAllowlist = tlsRaw.spkiAllowlist ?? DEFAULTS.tls.spkiAllowlist;
+  if (extraCaFile !== null && typeof extraCaFile !== 'string') fail('tls.extraCaFile', 'must be a string or null');
+  if (!isStringArray(spkiAllowlist)) fail('tls.spkiAllowlist', 'must be an array of strings');
+  else if (!spkiAllowlist.every((hash) => SPKI_HASH.test(hash))) fail('tls.spkiAllowlist', 'entries must be base64 SHA-256 SPKI hashes');
+
+  // Every field was validated above; the casts only inform the type checker.
+  return {
+    baseUrl: /** @type {string} */ (baseUrl),
+    login: /** @type {import('./types.js').LoginConfig} */ ({ mode, email }),
+    // Array.from tolerates a non-array, which has already been reported by then.
+    tls: /** @type {import('./types.js').TlsConfig} */ ({ extraCaFile, spkiAllowlist: Array.from(/** @type {string[]} */ (spkiAllowlist)) }),
+  };
+}
+
+/**
+ * @param {unknown} raw
+ * @returns {{baseUrl:string, login:import('./types.js').LoginConfig, tls:import('./types.js').TlsConfig}}
+ */
+export function parseConnection(raw) {
+  if (!isObject(raw)) throw new ConfigError(['connection: must be a JSON object']);
+  /** @type {string[]} */
+  const problems = [];
+  const connection = readConnection(raw, (path, message) => problems.push(`${path}: ${message}`));
+  if (problems.length > 0) throw new ConfigError(problems);
+  return connection;
 }
 
 /**
@@ -68,34 +125,7 @@ export function parseConfig(raw) {
   /** @param {string} path @param {string} message */
   const fail = (path, message) => problems.push(`${path}: ${message}`);
 
-  /**
-   * @param {unknown} value
-   * @param {string} path
-   * @returns {Record<string, unknown>}
-   */
-  const section = (value, path) => {
-    if (value === undefined) return {};
-    if (isObject(value)) return value;
-    fail(path, 'must be an object');
-    return {};
-  };
-
-  const baseUrl = parseBaseUrl(raw.baseUrl);
-  if (baseUrl === null) fail('baseUrl', 'must be an https URL');
-
-  const login = section(raw.login, 'login');
-  const mode = login.mode ?? DEFAULTS.login.mode;
-  const email = login.email ?? DEFAULTS.login.email;
-  if (mode !== 'manual' && mode !== 'okta-push') fail('login.mode', 'must be "manual" or "okta-push"');
-  else if (mode === 'okta-push' && !isNonEmptyString(email)) fail('login.email', 'is required when mode is "okta-push"');
-  else if (email !== null && typeof email !== 'string') fail('login.email', 'must be a string or null');
-
-  const tls = section(raw.tls, 'tls');
-  const extraCaFile = tls.extraCaFile ?? DEFAULTS.tls.extraCaFile;
-  const spkiAllowlist = tls.spkiAllowlist ?? DEFAULTS.tls.spkiAllowlist;
-  if (extraCaFile !== null && typeof extraCaFile !== 'string') fail('tls.extraCaFile', 'must be a string or null');
-  if (!isStringArray(spkiAllowlist)) fail('tls.spkiAllowlist', 'must be an array of strings');
-  else if (!spkiAllowlist.every((hash) => SPKI_HASH.test(hash))) fail('tls.spkiAllowlist', 'entries must be base64 SHA-256 SPKI hashes');
+  const { baseUrl, login, tls } = readConnection(raw, fail);
 
   const timeZone = raw.timeZone;
   if (typeof timeZone !== 'string' || !isValidTimeZone(timeZone)) fail('timeZone', 'must be a valid IANA time zone');
@@ -112,7 +142,7 @@ export function parseConfig(raw) {
   if (!endOk) fail('end', 'must be HH:MM');
   if (startOk && endOk && start >= end) fail('start', 'must be earlier than end');
 
-  const parking = section(raw.parking, 'parking');
+  const parking = section(raw.parking, 'parking', fail);
   if (!isPositiveInt(parking.centerId)) fail('parking.centerId', 'must be a positive integer');
   if (!isPositiveInt(parking.roomTypeId)) fail('parking.roomTypeId', 'must be a positive integer');
   if (!Array.isArray(parking.floorIds) || parking.floorIds.length === 0 || !parking.floorIds.every(isPositiveInt)) {
@@ -147,8 +177,8 @@ export function parseConfig(raw) {
   // Every field was validated above; the casts only inform the type checker.
   return /** @type {import('./types.js').Config} */ (/** @type {unknown} */ ({
     baseUrl,
-    login: { mode, email },
-    tls: { extraCaFile, spkiAllowlist: [.../** @type {string[]} */ (spkiAllowlist)] },
+    login,
+    tls,
     timeZone,
     weekdays: [.../** @type {number[]} */ (weekdays)],
     start,

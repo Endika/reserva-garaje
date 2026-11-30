@@ -1,61 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { askConnection, setupWizard } from '../src/application/setupWizard.js';
-import { makeConfig } from './support/config.js';
-import { createFakeIoffice } from './support/fakeIoffice.js';
-import { createFakeClock, createMemoryLogger, createScriptedPrompter } from './support/fakes.js';
-
-const connection = {
-  baseUrl: 'https://acme.iofficeconnect.com',
-  login: { mode: /** @type {'manual'} */ ('manual'), email: null },
-  tls: { extraCaFile: null, spkiAllowlist: /** @type {string[]} */ ([]) },
-};
-const BUILDING = { id: 10, code: 'MAD1', name: 'Madrid HQ' };
-const PARKING_CENTER = { id: 20, name: 'Parking', module: 'reservation', timeZone: 'Europe/Madrid' };
-const MAINTENANCE_CENTER = { id: 21, name: 'Works', module: 'maintenance', timeZone: null };
-const parkingType = (/** @type {number} */ count) => ({ id: 30, name: 'Parking Space', count });
-const room = (/** @type {number} */ id, /** @type {number} */ floorId, /** @type {string} */ sizeLabel, typeId = 30) =>
-  ({ id, name: `P${id}`, floorId, typeId, sizeLabel, description: '' });
-
-/** @param {Record<string, any>} [data] */
-function build(data = {}) {
-  const rooms = data.rooms ?? [room(1, 41, 'Large'), room(2, 42, 'Medium'), room(3, 43, 'Small'), room(4, 43, 'Large'), room(5, 44, '', 31), room(6, 42, 'Huge', 31)];
-  const office = createFakeIoffice({
-    rooms,
-    clock: createFakeClock(0),
-    leadMinutes: 8640,
-    directory: {
-      buildings: data.buildings ?? [BUILDING, { id: 11, code: 'BCN1', name: 'Barcelona' }],
-      details: { 10: { floors: [], centers: data.centers ?? [PARKING_CENTER, MAINTENANCE_CENTER] } },
-      floorTypes: {
-        10: data.floorTypes ?? [
-          { floorId: 41, floorName: '-01', types: [parkingType(20)] },
-          { floorId: 42, floorName: '-02', types: [parkingType(21)] },
-          { floorId: 43, floorName: '-03', types: [parkingType(25)] },
-          { floorId: 44, floorName: '0', types: [{ id: 31, name: 'Workstation', count: 5 }] },
-        ],
-      },
-      centerRules: { 20: data.centerRules ?? [{ type: 'MaxLeadTime', valueMinutes: 8640, roomTypeId: 30 }] },
-      searchable: [{ id: 99, name: 'Desk 12' }, { id: 98, name: 'Desk 13' }],
-    },
-  });
-  return office;
-}
-
-const HAPPY = ['madrid', '1', '', '1', '2 3 1', '1,2', '4,85', '2.2', 'Mon, wed', '08:45', '16:00', 'desk 12', '1'];
-
-/** @param {string[]} answers @param {Record<string, any>} [data] */
-async function run(answers, data) {
-  const office = build(data);
-  const prompter = createScriptedPrompter(answers);
-  const logger = createMemoryLogger();
-  const config = await setupWizard({ directory: office.directory, gateway: office.gateway, prompter, logger }, connection);
-  return { config, asked: prompter.asked, lines: logger.lines };
-}
-
-const expected = makeConfig({
-  parking: { centerId: 20, roomTypeId: 30, floorIds: [42, 43, 41], leadMinutes: 8640, sizeLabels: ['Large', 'Medium'], skipIfDescription: true, minLengthM: 4.85, minWidthM: 2.2 },
-  desk: { roomId: 99, name: 'Desk 12' },
-});
+import { askConnection } from '../src/application/setupWizard.js';
+import { createMemoryLogger, createScriptedPrompter } from './support/fakes.js';
+import { connection, expected, HAPPY, MAINTENANCE_CENTER, PARKING_CENTER, room, runWizard as run } from './support/wizard.js';
 
 describe('setupWizard', () => {
   it('builds the whole configuration from the answers', async () => {
@@ -78,7 +24,7 @@ describe('setupWizard', () => {
     expect(asked).toEqual([
       'Search your building (name or code)',
       'Which building?',
-      'Time zone',
+      'Time zone [Europe/Madrid]',
       'Which room type is a parking space?',
       'Floors to use, in order of preference',
       'Sizes that fit your car, in order of preference (blank for any)',
@@ -95,18 +41,106 @@ describe('setupWizard', () => {
   it('asks for the minutes when no rule applies', async () => {
     const answers = [...HAPPY];
     answers.splice(5, 0, 'abc', '0', '1.5', '-3', '1440');
-    const { config, asked } = await run(answers, { centerRules: [] });
+    const { config, asked } = await run(answers, { centerRules: {} });
     expect(config).toEqual({ ...expected, parking: { ...expected.parking, leadMinutes: 1440 } });
     expect(asked.filter((q) => q === 'How many minutes in advance can a space be booked?')).toHaveLength(5);
   });
 
-  it('asks which reservation center when there are several', async () => {
-    const centers = [PARKING_CENTER, { id: 22, name: 'Annex', module: 'reservation', timeZone: null }];
+  it('uses the reservation center that was chosen, and offers its time zone', async () => {
+    const centers = [PARKING_CENTER, { id: 22, name: 'Annex', module: 'reservation', timeZone: 'Europe/Lisbon' }];
     const answers = [...HAPPY];
-    answers.splice(2, 0, '1');
-    const { config, asked } = await run(answers, { centers });
-    expect(config).toEqual(expected);
+    answers.splice(2, 0, '2');
+    const { config, asked } = await run(answers, { centers, centerRules: { 22: [{ type: 'MaxLeadTime', valueMinutes: 7000, roomTypeId: 30 }] } });
+    expect(config).toEqual({ ...expected, timeZone: 'Europe/Lisbon', parking: { ...expected.parking, centerId: 22, leadMinutes: 7000 } });
     expect(asked).toContain('Which reservation center?');
+    expect(asked).toContain('Time zone [Europe/Lisbon]');
+  });
+
+  it('does not offer an invalid time zone from the server as the default', async () => {
+    const answers = [...HAPPY];
+    answers[2] = '';
+    const { config, asked } = await run(answers, { centers: [{ ...PARKING_CENTER, timeZone: 'Mars/Base' }] });
+    expect(config.timeZone).toBe('UTC');
+    expect(asked).toContain('Time zone [UTC]');
+  });
+
+  it('uses the room type rule when the center has none, without asking', async () => {
+    const { config, asked } = await run(HAPPY, { centerRules: {}, typeRules: { 30: [{ type: 'MaxLeadTime', valueMinutes: 5000 }] } });
+    expect(config.parking.leadMinutes).toBe(5000);
+    expect(asked).not.toContain('How many minutes in advance can a space be booked?');
+  });
+
+  it('prefers the center rule over the room type rule', async () => {
+    const { config } = await run(HAPPY, { typeRules: { 30: [{ type: 'MaxLeadTime', valueMinutes: 5000 }] } });
+    expect(config.parking.leadMinutes).toBe(8640);
+  });
+
+  it('asks when the only rule is scoped to one room', async () => {
+    const answers = [...HAPPY];
+    answers.splice(5, 0, '1440');
+    const { config, asked } = await run(answers, { centerRules: { 20: [{ type: 'MaxLeadTime', valueMinutes: 60, roomTypeId: 30, roomId: 5 }] } });
+    expect(config.parking.leadMinutes).toBe(1440);
+    expect(asked).toContain('How many minutes in advance can a space be booked?');
+  });
+
+  it('keeps the sizes in the order typed', async () => {
+    const answers = [...HAPPY];
+    answers[5] = '2,1';
+    expect((await run(answers)).config.parking.sizeLabels).toEqual(['Medium', 'Large']);
+  });
+
+  it('books the desk that was chosen among several matches', async () => {
+    const answers = [...HAPPY];
+    answers[11] = 'desk';
+    answers[12] = '2';
+    expect((await run(answers)).config.desk).toEqual({ roomId: 98, name: 'Desk 13' });
+  });
+
+  it('prints server text without control characters but stores it untouched', async () => {
+    const answers = [...HAPPY];
+    answers[11] = 'desk';
+    answers[12] = '1';
+    const name = 'Bad\ndesk\u001b]0;x\u0007\u009b';
+    const { config, lines } = await run(answers, { user: { id: 7, name: 'Sam\nDoe\u001b]0;x\u0007' }, searchable: [{ id: 5, name }] });
+    expect(config.desk).toEqual({ roomId: 5, name });
+    expect(lines).toContain('Signed in as SamDoe]0;x');
+    expect(lines).toContain('  1) Baddesk]0;x');
+  });
+
+  it('searches buildings that came without a code', async () => {
+    const buildings = [{ id: 10, code: '', name: 'Madrid HQ' }, { id: 11, code: '', name: 'Barcelona' }];
+    const { config, lines } = await run(HAPPY, { buildings });
+    expect(config).toEqual(expected);
+    expect(lines).toContain('  1) Madrid HQ');
+  });
+
+  it('echoes an unmatched search as typed', async () => {
+    const { lines } = await run(['NoWhere', ...HAPPY]);
+    expect(lines).toContain('No building matches "NoWhere"');
+  });
+
+  it.each([['0x2'], ['1e1'], ['+1'], ['1.0'], ['1e21'], [' 0 ']])('rejects %j as an option number', async (bad) => {
+    const answers = [...HAPPY];
+    answers.splice(1, 0, bad);
+    const { config, asked } = await run(answers);
+    expect(config).toEqual(expected);
+    expect(asked.filter((q) => q === 'Which building?')).toHaveLength(2);
+  });
+
+  it.each([['0x2'], ['1e1'], ['+1'], ['1e21'], ['.5'], ['4.'], ['4.5.5']])('rejects %j as a length', async (bad) => {
+    const answers = [...HAPPY];
+    answers.splice(6, 0, bad);
+    const { config, asked } = await run(answers);
+    expect(config).toEqual(expected);
+    expect(asked.filter((q) => q.startsWith('Minimum length'))).toHaveLength(2);
+  });
+
+  it.each([['0x2'], ['1e1'], ['+1'], ['1.0'], ['1e21']])('rejects %j as lead minutes', async (bad) => {
+    const answers = [...HAPPY];
+    answers.splice(5, 0, bad, '1440');
+    const { config, asked } = await run(answers, { centerRules: {} });
+    expect(config.parking.leadMinutes).toBe(1440);
+    expect(asked.filter((q) => q.startsWith('How many minutes'))).toHaveLength(2);
   });
 
   it('falls back to UTC when the center has no time zone, and re-asks an invalid one', async () => {
@@ -116,7 +150,7 @@ describe('setupWizard', () => {
     answers.splice(3, 0, '');
     const { config, asked } = await run(answers, { centers });
     expect(config.timeZone).toBe('UTC');
-    expect(asked.filter((q) => q === 'Time zone')).toHaveLength(2);
+    expect(asked.filter((q) => q.startsWith('Time zone'))).toHaveLength(2);
   });
 
   it('accepts a typed time zone', async () => {
@@ -150,6 +184,13 @@ describe('setupWizard', () => {
     answers.splice(5, 3, '', '', '');
     const { config } = await run(answers);
     expect(config.parking).toEqual({ ...expected.parking, sizeLabels: [], minLengthM: null, minWidthM: null });
+  });
+
+  it('accepts whole-number and two-digit minima', async () => {
+    const answers = [...HAPPY];
+    answers.splice(6, 2, '12', '3');
+    const { config } = await run(answers);
+    expect(config.parking).toMatchObject({ minLengthM: 12, minWidthM: 3 });
   });
 
   it('re-asks when no floor is chosen', async () => {
@@ -269,7 +310,7 @@ describe('askConnection', () => {
   /** @param {string[]} answers */
   async function connect(answers) {
     const prompter = createScriptedPrompter(answers);
-    const result = await askConnection({ prompter, logger: createMemoryLogger() });
+    const result = await askConnection({ prompter, say: createMemoryLogger().info });
     return { result, asked: prompter.asked };
   }
 
@@ -282,10 +323,22 @@ describe('askConnection', () => {
     expect(result.baseUrl).toBe(baseUrl);
   });
 
-  it.each([['http://acme.example.com'], ['not a url'], ['']])('re-asks the address %j', async (bad) => {
+  it.each([
+    ['http://acme.example.com'], ['not a url'], [''], ['-'], ['acme-'], ['-acme'],
+    ['https://u:p@acme.iofficeconnect.com'], ['https://acme.example.com/?a=1'], ['https://acme.example.com/#x'],
+  ])('re-asks the address %j', async (bad) => {
     const { result, asked } = await connect([bad, 'acme', '1', '', '']);
     expect(result.baseUrl).toBe('https://acme.iofficeconnect.com');
     expect(asked.filter((q) => q.startsWith('iOffice address'))).toHaveLength(2);
+  });
+
+  it('accepts a one-letter tenant', async () => {
+    expect((await connect(['a', '1', '', ''])).result.baseUrl).toBe('https://a.iofficeconnect.com');
+  });
+
+  it('returns the address without trailing slashes', async () => {
+    const { result } = await connect(['https://acme.example.com/', '1', '', '']);
+    expect(result.baseUrl).toBe('https://acme.example.com');
   });
 
   it('does not ask for an e-mail with manual sign-in', async () => {
@@ -316,7 +369,7 @@ describe('askConnection', () => {
   it('asks the questions in order and lists the sign-in options', async () => {
     const prompter = createScriptedPrompter(['acme', '1', '', '']);
     const logger = createMemoryLogger();
-    await askConnection({ prompter, logger });
+    await askConnection({ prompter, say: logger.info });
     expect(prompter.asked).toEqual([
       'iOffice address (e.g. acme or https://acme.iofficeconnect.com)',
       'How do you sign in?',

@@ -544,3 +544,34 @@ describe('directory gateway', () => {
     });
   });
 });
+
+describe('sparse server data', () => {
+  it('turns missing or null strings into empty ones in the directory', async () => {
+    const { gateway } = setup();
+    server.script(`GET ${BASE}/buildings`, { status: 200, body: [{ id: 10 }, { id: 11, code: null, name: null }, { id: 12, code: 'X', name: 'Y' }] });
+    expect(await gateway.buildings()).toEqual([
+      { id: 10, code: '', name: '' },
+      { id: 11, code: '', name: '' },
+      { id: 12, code: 'X', name: 'Y' },
+    ]);
+    server.script(`GET ${BASE}/buildings/10`, { status: 200, body: { floors: [{ id: 41 }], centers: [{ id: 20, module: 'reservation' }] } });
+    expect(await gateway.building(10)).toEqual({
+      floors: [{ id: 41, name: '' }],
+      centers: [{ id: 20, name: '', module: 'reservation', timeZone: null }],
+    });
+    server.script(`GET ${BASE}/floors`, { status: 200, body: [{ id: 41, rooms: [{ id: 1, reservable: true, type: { id: 30 } }] }] });
+    expect(await gateway.floorRoomTypes(10)).toEqual([{ floorId: 41, floorName: '', types: [{ id: 30, name: '', count: 1 }] }]);
+    server.script(`GET ${BASE}/rooms/`, { status: 200, body: [{ id: 1 }, { id: 2, name: null }] });
+    expect(await gateway.searchRooms('x')).toEqual([{ id: 1, name: '' }, { id: 2, name: '' }]);
+  });
+
+  it('turns missing names into empty ones for the user, rooms and reservations', async () => {
+    const { gateway } = setup();
+    server.script(ME, { status: 200, body: { id: 7 } });
+    expect(await gateway.currentUser()).toEqual({ id: 7, name: '' });
+    server.script(`GET ${BASE}/rooms`, { status: 200, body: [{ id: 1, type: { id: 30 } }] });
+    expect((await gateway.rooms([42]))[0]?.name).toBe('');
+    server.script(`GET ${BASE}/reservations`, { status: 200, body: [{ id: 1, startDate: 1, endDate: 2, room: { id: 9, type: { id: 30 } } }] });
+    expect((await gateway.reservations(7, 0, 5))[0]?.room).toEqual({ id: 9, name: '', typeId: 30, typeName: '' });
+  });
+});

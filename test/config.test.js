@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'vitest';
-import { ConfigError, DEFAULTS, parseConfig } from '../src/domain/config.js';
+import { describe, expect, it, test } from 'vitest';
+import { ConfigError, DEFAULTS, parseConfig, parseConnection } from '../src/domain/config.js';
 
 const SPKI = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmn+/9=';
 
@@ -184,4 +184,49 @@ test.each([
   ['fractional minimum size', { parking: { ...minimal().parking, minLengthM: 0.5 } }],
 ])('accepts boundary values: %s', (_name, patch) => {
   expect(() => parseConfig({ ...minimal(), ...patch })).not.toThrow();
+});
+
+describe('parseConnection', () => {
+  const ok = { baseUrl: 'https://acme.iofficeconnect.com' };
+
+  it('applies the defaults and normalises the address', () => {
+    expect(parseConnection({ baseUrl: 'https://acme.iofficeconnect.com//' })).toEqual({
+      baseUrl: 'https://acme.iofficeconnect.com',
+      login: { mode: 'manual', email: null },
+      tls: { extraCaFile: null, spkiAllowlist: [] },
+    });
+  });
+
+  it('keeps what was given and copies the hash list', () => {
+    const spkiAllowlist = [SPKI];
+    const parsed = parseConnection({ ...ok, login: { mode: 'okta-push', email: 'sam@acme.com' }, tls: { extraCaFile: '/ca.pem', spkiAllowlist } });
+    expect(parsed).toEqual({ baseUrl: ok.baseUrl, login: { mode: 'okta-push', email: 'sam@acme.com' }, tls: { extraCaFile: '/ca.pem', spkiAllowlist: [SPKI] } });
+    expect(parsed.tls.spkiAllowlist).not.toBe(spkiAllowlist);
+  });
+
+  it.each([
+    [null, ['connection: must be a JSON object']],
+    [[], ['connection: must be a JSON object']],
+    [{}, ['baseUrl: must be an https URL']],
+    [{ baseUrl: 'http://acme.example.com' }, ['baseUrl: must be an https URL']],
+    [{ baseUrl: 'https://u:p@acme.example.com' }, ['baseUrl: must be an https URL']],
+    [{ baseUrl: 'https://acme.example.com/?a=1' }, ['baseUrl: must be an https URL']],
+    [{ ...ok, login: 'x' }, ['login: must be an object']],
+    [{ ...ok, login: { mode: 'sso' } }, ['login.mode: must be "manual" or "okta-push"']],
+    [{ ...ok, login: { mode: 'okta-push' } }, ['login.email: is required when mode is "okta-push"']],
+    [{ ...ok, tls: { extraCaFile: 3 } }, ['tls.extraCaFile: must be a string or null']],
+    [{ ...ok, tls: { spkiAllowlist: 'x' } }, ['tls.spkiAllowlist: must be an array of strings']],
+    [{ ...ok, tls: { spkiAllowlist: 5 } }, ['tls.spkiAllowlist: must be an array of strings']],
+    [{ ...ok, tls: { spkiAllowlist: ['short'] } }, ['tls.spkiAllowlist: entries must be base64 SHA-256 SPKI hashes']],
+    [{ baseUrl: 'ftp://x', login: { mode: 'sso' }, tls: 1 }, ['baseUrl: must be an https URL', 'login.mode: must be "manual" or "okta-push"', 'tls: must be an object']],
+  ])('rejects %j', (/** @type {unknown} */ raw, /** @type {string[]} */ problems) => {
+    let caught;
+    try {
+      parseConnection(raw);
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(ConfigError);
+    expect(/** @type {ConfigError} */ (caught).problems).toEqual(problems);
+  });
 });

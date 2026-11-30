@@ -1,23 +1,23 @@
-import { parseConfig } from '../domain/config.js';
-import { askChoice, askText } from './prompts.js';
+import { parseBaseUrl, parseConfig } from '../domain/config.js';
+import { askChoice, askText, printable } from './prompts.js';
 import { askSchedule, pickBuilding, pickCenter, pickDesk, pickRoomTypeAndFloors, pickSizes, resolveLeadMinutes } from './setupSteps.js';
 
-const NAME = /^[a-z0-9-]+$/i;
+const TENANT = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/i;
 const SPKI_HASH = /^[A-Za-z0-9+/]{43}=$/;
 
 /** @param {string} raw @returns {string|undefined} */
 function parseAddress(raw) {
-  if (NAME.test(raw)) return `https://${raw.toLowerCase()}.iofficeconnect.com`;
-  return URL.canParse(raw) && new URL(raw).protocol === 'https:' ? raw : undefined;
+  const url = parseBaseUrl(TENANT.test(raw) ? `https://${raw}.iofficeconnect.com` : raw);
+  return url ?? undefined;
 }
 
 /**
- * @param {{prompter: import('./ports.js').Prompter, logger: import('./ports.js').Logger}} deps
+ * @param {import('./prompts.js').Talk} deps
  * @returns {Promise<{baseUrl:string, login:{mode:'manual'|'okta-push', email:string|null}, tls:{extraCaFile:string|null, spkiAllowlist:string[]}}>}
  */
-export async function askConnection({ prompter, logger }) {
+export async function askConnection({ prompter, say }) {
   const baseUrl = String(await askText({ prompter }, 'iOffice address (e.g. acme or https://acme.iofficeconnect.com)', { parse: parseAddress }));
-  const mode = await askChoice({ prompter, logger }, 'How do you sign in?', [
+  const mode = await askChoice({ prompter, say }, 'How do you sign in?', [
     { label: 'In a browser window (any identity provider)', value: /** @type {'manual'|'okta-push'} */ ('manual') },
     { label: 'Okta Verify push, no browser window', value: /** @type {'manual'|'okta-push'} */ ('okta-push') },
   ]);
@@ -41,14 +41,14 @@ export async function askConnection({ prompter, logger }) {
  *   directory: import('./ports.js').DirectoryGateway,
  *   gateway: import('./ports.js').ReservationGateway,
  *   prompter: import('./ports.js').Prompter,
- *   logger: import('./ports.js').Logger,
+ *   say: (text:string) => void,
  * }} deps
  * @param {Awaited<ReturnType<typeof askConnection>>} connection
  */
-export async function setupWizard({ directory, gateway, prompter, logger }, connection) {
+export async function setupWizard({ directory, gateway, prompter, say }, connection) {
   const user = await gateway.currentUser();
-  logger.info(`Signed in as ${user.name}`);
-  const talk = { prompter, logger };
+  say(`Signed in as ${printable(user.name)}`);
+  const talk = { prompter, say };
   const buildingId = await pickBuilding({ directory, ...talk });
   const { centerId, timeZone } = await pickCenter({ directory, ...talk }, buildingId);
   const { roomTypeId, floorIds } = await pickRoomTypeAndFloors({ directory, ...talk }, buildingId);

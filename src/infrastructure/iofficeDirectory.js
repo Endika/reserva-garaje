@@ -5,6 +5,9 @@ const PAGE_SIZE = 100;
 export const isObject = (/** @type {unknown} */ b) => b !== null && typeof b === 'object' && !Array.isArray(b);
 export const isObjectArray = (/** @type {unknown} */ b) => Array.isArray(b) && b.every(isObject);
 
+/** Servers omit or null optional strings; callers print and search them. @param {unknown} v */
+export const plain = (v) => String(v ?? '');
+
 /** @param {unknown} n */
 export function intId(n) {
   if (!Number.isInteger(n)) throw new Error('invalid id');
@@ -27,7 +30,7 @@ export function createDirectory(read) {
         { includeNonReservable: false, includeReservable: true, limit: 5000, module: 'reservation', orderBy: 'name', selector: 'code' },
         isObjectArray,
       );
-      return body.map((/** @type {any} */ b) => ({ id: b.id, code: b.code, name: b.name }));
+      return body.map((/** @type {any} */ b) => ({ id: b.id, code: plain(b.code), name: plain(b.name) }));
     },
 
     async building(id) {
@@ -37,10 +40,10 @@ export function createDirectory(read) {
         (b) => isObject(b) && isObjectArray(b.floors) && isObjectArray(b.centers),
       );
       return {
-        floors: body.floors.map((/** @type {any} */ f) => ({ id: f.id, name: f.name })),
+        floors: body.floors.map((/** @type {any} */ f) => ({ id: f.id, name: plain(f.name) })),
         centers: body.centers.map((/** @type {any} */ c) => ({
           id: c.id,
-          name: c.name,
+          name: plain(c.name),
           module: c.module,
           timeZone: c.timeZone?.ID ?? null,
         })),
@@ -58,11 +61,11 @@ export function createDirectory(read) {
         const types = new Map();
         for (const r of f.rooms) {
           if (r.reservable !== true) continue;
-          const t = types.get(r.type.id) ?? { id: r.type.id, name: r.type.name, count: 0 };
+          const t = types.get(r.type.id) ?? { id: r.type.id, name: plain(r.type.name), count: 0 };
           t.count++;
           types.set(t.id, t);
         }
-        return { floorId: f.id, floorName: f.name, types: [...types.values()] };
+        return { floorId: f.id, floorName: plain(f.name), types: [...types.values()] };
       });
     },
 
@@ -90,7 +93,7 @@ export function createDirectory(read) {
         { limit: 50, includeNonReservable: false, includeReservable: true, search: text },
         isObjectArray,
       );
-      return body.map((/** @type {any} */ r) => ({ id: r.id, name: r.name }));
+      return body.map((/** @type {any} */ r) => ({ id: r.id, name: plain(r.name) }));
     },
   };
 }

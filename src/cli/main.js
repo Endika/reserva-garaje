@@ -2,8 +2,6 @@ import { spawnSync } from 'node:child_process';
 import { constants } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { askText } from '../application/prompts.js';
-import { askConnection, setupWizard } from '../application/setupWizard.js';
 import { createFileConfigStore } from '../infrastructure/fileConfigStore.js';
 import { createFileLogger } from '../infrastructure/fileLogger.js';
 import { createIofficeGateway } from '../infrastructure/iofficeGateway.js';
@@ -12,6 +10,7 @@ import { createPlaywrightSession } from '../infrastructure/playwrightSession.js'
 import { createReadlinePrompter } from '../infrastructure/readlinePrompter.js';
 import { systemClock } from '../infrastructure/systemClock.js';
 import { failureFor, HELP, parseArgs } from './args.js';
+import { OVERWRITE_CONFIRMED, runInit } from './init.js';
 import { runCommand } from './run.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -40,53 +39,45 @@ function restart(argv, childEnv, options) {
  * @returns {Promise<number>}
  */
 async function init(argv, env, options) {
-  const store = createFileConfigStore(env.GARAJE_CONFIG || join(ROOT, 'config.json'));
   const clock = systemClock;
   const logger = createFileLogger(join(ROOT, 'logs'), clock);
   const prompter = createReadlinePrompter();
   try {
-    const connection = env.GARAJE_INIT_CONNECTION
-      ? JSON.parse(env.GARAJE_INIT_CONNECTION)
-      : await askConnection({ prompter, logger });
-    if (connection.tls.extraCaFile && !env.NODE_EXTRA_CA_CERTS) {
-      prompter.close();
-      // The answers hold no secret, so the child can take them from its environment.
-      return restart(argv, {
-        ...env,
-        NODE_EXTRA_CA_CERTS: connection.tls.extraCaFile,
-        GARAJE_INIT_CONNECTION: JSON.stringify(connection),
-      }, options);
-    }
-    const session = createPlaywrightSession({
-      baseUrl: connection.baseUrl,
-      login: connection.login,
-      tls: connection.tls,
-      stateFile: join(ROOT, '.session.json'),
+    return await runInit({
+      store: createFileConfigStore(env.GARAJE_CONFIG || join(ROOT, 'config.json')),
+      prompter,
+      say: (text) => void process.stdout.write(`${text}\n`),
       logger,
-      notifier: createNotifier(notifierKind(detectEnvironment(env, 'auto')), { run: runCommandLine }),
-    });
-    const gateway = createIofficeGateway({
-      baseUrl: connection.baseUrl,
-      session,
-      clock,
-      logger,
-      reLogin: connection.login.mode === 'okta-push',
-    });
-    const config = await setupWizard({ directory: gateway, gateway, prompter, logger }, connection);
-    if (store.exists()) {
-      const answer = String(await askText({ prompter }, 'A configuration already exists. Overwrite it? (y/N)', {
-        fallback: 'n',
-        parse: (raw) => raw.toLowerCase(),
-      }));
-      if (answer !== 'y' && answer !== 'yes') {
-        logger.info('Nothing written');
-        return 1;
-      }
-    }
-    store.save(config);
-    logger.info(`Configuration written to ${store.path}`);
-    logger.info('Next: garaje --status');
-    return 0;
+      connect: async (connection) => {
+        const session = createPlaywrightSession({
+          baseUrl: connection.baseUrl,
+          login: connection.login,
+          tls: connection.tls,
+          stateFile: join(ROOT, '.session.json'),
+          logger,
+          notifier: createNotifier(notifierKind(detectEnvironment(env, 'auto')), { run: runCommandLine }),
+        });
+        const gateway = createIofficeGateway({
+          baseUrl: connection.baseUrl,
+          session,
+          clock,
+          logger,
+          reLogin: connection.login.mode === 'okta-push',
+        });
+        return { directory: gateway, gateway };
+      },
+      needsRestart: (connection) => Boolean(connection.tls.extraCaFile) && !env.NODE_EXTRA_CA_CERTS,
+      restart: (connection) => {
+        prompter.close();
+        // The answers hold no secret, so the child can take them from its environment.
+        return restart(argv, {
+          ...env,
+          NODE_EXTRA_CA_CERTS: String(connection.tls.extraCaFile),
+          GARAJE_INIT_CONNECTION: JSON.stringify(connection),
+          [OVERWRITE_CONFIRMED]: '1',
+        }, options);
+      },
+    }, env);
   } finally {
     prompter.close();
   }

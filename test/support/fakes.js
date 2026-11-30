@@ -46,3 +46,14 @@ export function createScriptedPrompter(answers) {
     },
   };
 }
+
+export function createMemoryConfigStore(/** @type {{exists?: boolean}} */ { exists = false } = {}) {
+  /** @type {import('../../src/domain/types.js').Config[]} */
+  const saved = [];
+  return {
+    path: '/home/sam/garaje/config.json',
+    saved,
+    exists: () => exists,
+    save: (/** @type {import('../../src/domain/types.js').Config} */ config) => void saved.push(config),
+  };
+}

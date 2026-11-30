@@ -1,4 +1,5 @@
 import { createInterface } from 'node:readline';
+import { InputEndedError } from '../application/errors.js';
 
 /**
  * @param {{input?: NodeJS.ReadableStream, output?: NodeJS.WritableStream}} [streams]
@@ -18,14 +19,14 @@ export function createReadlinePrompter({ input = process.stdin, output = process
   });
   rl.on('close', () => {
     ended = true;
-    for (const waiter of waiting.splice(0)) waiter.reject(new Error('no more input'));
+    for (const waiter of waiting.splice(0)) waiter.reject(new InputEndedError());
   });
   return {
     ask(question) {
       output.write(`${question} `);
       const line = lines.shift();
       if (line !== undefined) return Promise.resolve(line);
-      if (ended) return Promise.reject(new Error('no more input'));
+      if (ended) return Promise.reject(new InputEndedError());
       return new Promise((resolve, reject) => waiting.push({ resolve, reject }));
     },
     close: () => rl.close(),

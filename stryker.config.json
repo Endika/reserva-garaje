@@ -7,6 +7,7 @@
     "!src/application/ports.js",
     "src/cli/args.js",
     "src/cli/run.js",
+    "src/cli/init.js",
     "src/infrastructure/iofficeGateway.js",
     "src/infrastructure/iofficeDirectory.js",
     "src/infrastructure/notifiers.js",
