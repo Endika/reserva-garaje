@@ -98,8 +98,55 @@ describe('transport', () => {
   it('throws SessionExpiredError on a second 401', async () => {
     const { gateway } = setup();
     server.script(ME, { status: 401 });
-    await expect(gateway.currentUser()).rejects.toThrow(new SessionExpiredError('GET /users/me: session rejected'));
+    await expect(gateway.currentUser()).rejects.toThrow(new SessionExpiredError('GET /users/me: session rejected (HTTP 401)'));
     expect(server.requests).toHaveLength(2);
+  });
+
+  it('asks the session again after a token request failed', async () => {
+    let calls = 0;
+    const gateway = createIofficeGateway({
+      baseUrl: server.baseUrl,
+      session: {
+        token: async () => {
+          if (++calls === 1) throw new SessionExpiredError('expired');
+          return 'fresh';
+        },
+      },
+      clock: createFakeClock(1_000_000),
+      logger: createMemoryLogger(),
+      reLogin: true,
+    });
+    server.script(ME, { status: 200, body: { id: 7, name: 'Sam Doe' } });
+    await expect(gateway.currentUser()).rejects.toBeInstanceOf(SessionExpiredError);
+    expect(await gateway.currentUser()).toEqual({ id: 7, name: 'Sam Doe' });
+    expect(calls).toBe(2);
+    expect(server.requests.map((r) => r.headers['x-access-token'])).toEqual(['fresh']);
+  });
+
+  it('keeps a newer cached token when an older token request fails late', async () => {
+    let calls = 0;
+    /** @type {() => void} */
+    let failSecond = () => {};
+    const gateway = createIofficeGateway({
+      baseUrl: server.baseUrl,
+      session: {
+        token: async () => {
+          calls++;
+          if (calls === 1) return 'old';
+          if (calls === 2) return new Promise((_, reject) => void (failSecond = () => reject(new SessionExpiredError('expired'))));
+          failSecond();
+          return 'new';
+        },
+      },
+      clock: createFakeClock(1_000_000),
+      logger: createMemoryLogger(),
+      reLogin: true,
+    });
+    server.script(ME, { status: 401 }, { status: 401 }, { status: 200, body: { id: 7, name: 'Sam Doe' } });
+    const settled = await Promise.allSettled([gateway.currentUser(), gateway.currentUser()]);
+    expect(settled.map((s) => s.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(await gateway.currentUser()).toEqual({ id: 7, name: 'Sam Doe' });
+    expect(calls).toBe(3);
   });
 
   it('lets a SessionExpiredError from the session propagate', async () => {
@@ -223,7 +270,7 @@ describe('redirects and rejected sessions', () => {
     const { gateway } = setup();
     other.script(`GET ${BASE}/users/me`, { status: 200, body: { id: 7, name: 'Sam Doe' } });
     server.script(ME, { ...redirect, headers: { location: `${other.baseUrl}${BASE}/users/me` } });
-    await expect(gateway.currentUser()).rejects.toBeInstanceOf(SessionExpiredError);
+    await expect(gateway.currentUser()).rejects.toThrow(new SessionExpiredError('GET /users/me: session rejected (HTTP 302)'));
     expect(other.requests).toHaveLength(0);
   });
 

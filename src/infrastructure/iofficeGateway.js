@@ -23,7 +23,18 @@ export function createIofficeGateway({ baseUrl, session, clock, logger, reLogin,
   /** @type {Promise<string>|null} */
   let pendingToken = null;
 
-  const token = () => (pendingToken ??= session.token({ allowLogin: true }));
+  /** @param {boolean} allowLogin */
+  const requestToken = (allowLogin) => {
+    const pending = session.token({ allowLogin });
+    pendingToken = pending;
+    // A failed request must not be cached: the next call asks the session again.
+    pending.catch(() => {
+      if (pendingToken === pending) pendingToken = null;
+    });
+    return pending;
+  };
+
+  const token = () => pendingToken ?? requestToken(true);
 
   /**
    * @param {string} method
@@ -86,10 +97,9 @@ export function createIofficeGateway({ baseUrl, session, clock, logger, reLogin,
   async function send(method, path, query = {}, body = undefined) {
     let res = await attempt(method, path, query, body, await token());
     if (rejectsToken(res.status)) {
-      pendingToken = session.token({ allowLogin: reLogin });
-      res = await attempt(method, path, query, body, await pendingToken);
+      res = await attempt(method, path, query, body, await requestToken(reLogin));
       if (rejectsToken(res.status)) {
-        throw new SessionExpiredError(`${method} ${path}: session rejected`);
+        throw new SessionExpiredError(`${method} ${path}: session rejected (HTTP ${res.status})`);
       }
     }
     return res;
