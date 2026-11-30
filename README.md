@@ -16,7 +16,9 @@ opens, watches for cancellations when everything is taken, and checks you in on 
 - **Picks a space your car fits in.** You choose the size labels you accept, in order of
   preference, and optionally a minimum length and width. Dimensions are measured from the floor
   plan, so a space labelled "large" that is too short is skipped.
-- **Books your usual desk** for the same day.
+- **Books your usual desk** for the same day, through the same booking centre and with the same
+  advance window as the parking space. A desk in another centre, or one with a different window,
+  is not supported.
 - **Watches for cancellations** and takes the first suitable space that frees up.
 - **Checks you in** to the day's reservations.
 
@@ -47,13 +49,14 @@ ln -s "$PWD/bin/garaje" ~/.local/bin/garaje
 garaje --init
 ```
 
-The wizard signs you in and then asks, offering what it finds on your iOffice:
+The wizard first asks for your iOffice address and how you sign in, and optionally the extra CA
+file and SPKI hashes your network needs. Then it signs you in and asks, offering what it finds on
+your iOffice:
 
-1. Your iOffice address and how you sign in.
-2. Your building, the room type used for parking and the floors you prefer, in order.
-3. The sizes that fit your car and, optionally, a minimum length and width in metres.
-4. The days you go to the office and the hours to book.
-5. Optionally, a fixed desk to book as well.
+1. Your building, its time zone, the room type used for parking and the floors you prefer, in order.
+2. The sizes that fit your car and, optionally, a minimum length and width in metres.
+3. The days you go to the office and the hours to book.
+4. Optionally, a fixed desk to book as well.
 
 It reads how far in advance spaces can be booked from your iOffice rules and writes `config.json`
 in the project directory. Nothing is booked during set-up.
@@ -67,7 +70,9 @@ garaje --now               Do not wait for the window (use it when the window is
 garaje --dry-run           Do everything except the booking request
 garaje --status            Show the free spaces for the next target date (or --date)
 garaje --watch             Watch every open date for cancellations (or one, with --date)
+garaje --watch --every 30  Seconds between watch rounds (default 60)
 garaje --checkin           Check in to today's reservations
+garaje --checkin --max-min 30   Minutes to keep retrying the check-in (default 90)
 garaje --login             Check or renew the session
 garaje --help
 ```
@@ -78,8 +83,18 @@ Tuesday shortly before the start time, and `garaje --checkin` on Monday morning.
 `garaje` does not run in the background by itself. Start it a few minutes before the window opens
 and leave the terminal open, or schedule it with cron or a systemd timer.
 
-Exit codes: `0` success, `1` nothing was booked or something stayed pending, `2` session or
-configuration problem, `64` wrong usage.
+### Running unattended
+
+Run `garaje --login` from a terminal first. A scheduled run cannot show a sign-in window, so it
+fails once the session has expired. Desktop notifications usually do not work
+without a desktop session. Failures are written to `logs/` and announced when a notifier works.
+
+### Exit codes
+
+`0` success, `1` nothing was booked or something stayed pending (it also covers an unexpected error
+and a declined overwrite in `--init`), `2` session or configuration problem, `64` wrong usage.
+A running `--watch` ends with exit code 2 when the session expires in `manual` mode. If a space is
+already held for the `--date` of a `--watch`, it exits `0`, like the booking command.
 
 ## Configuration
 
@@ -101,19 +116,29 @@ changed with the `GARAJE_CONFIG` environment variable. See [`config.example.json
 | `parking.sizeLabels` | Accepted size labels, in order of preference. Empty means any. |
 | `parking.skipIfDescription` | Skip spaces that carry a description (reserved uses such as reduced mobility). |
 | `parking.minLengthM`, `parking.minWidthM` | Minimum dimensions in metres, or `null`. |
-| `desk` | `{ "roomId": …, "name": "…" }`, or `null`. |
+| `desk` | `{ "roomId": …, "name": "…" }`, or `null`. Booked in the parking centre, with the parking advance window. |
 | `notify` | `auto` or `none`. |
-| `retryWindowSeconds` | How long to keep trying after the window opens. |
+| `retryWindowSeconds` | Upper bound on how long to keep trying after the window opens; the run stops earlier when nothing suitable is free. |
 
 ### Signing in
 
 - **`manual`** works with any identity provider. When the session has expired, a browser window
   opens; sign in as usual and the window closes by itself.
-- **`okta-push`** needs no window: the tool submits your e-mail, requests an Okta Verify push and
-  prints the number to tap on your phone.
+- **`okta-push`** needs no window: the tool submits your e-mail, ticks "keep me signed in" on the
+  identity provider's page, requests an Okta Verify push and prints the number to tap on your phone.
 
 The session is kept in `.session.json`, readable only by you. Your password is never asked for,
 stored or seen by the tool.
+
+### Files the tool writes
+
+- `config.json`: your settings (or the path in `GARAJE_CONFIG`).
+- `.session.json`: the session cookies, readable only by you.
+- `logs/`: one file per day, named by UTC date. It contains your name and your iOffice user id. It
+  is never rotated; delete old files yourself.
+
+`.session.json` and `logs/` live in the project directory even when `GARAJE_CONFIG` points
+elsewhere.
 
 ### Networks that inspect TLS
 
@@ -123,15 +148,29 @@ the browser, the SPKI hashes of that CA. Certificate checking is never switched 
 ### Notifications
 
 With `"notify": "auto"` the tool uses what the system offers: Windows toasts from WSL,
-`notify-send` on Linux, Notification Center on macOS. A booking, a failed booking, a check-in and
-an expired session are announced; a watch round that finds nothing is not.
+`notify-send` on Linux, Notification Center on macOS. These are announced:
+
+- a parking booking, and a failed parking booking;
+- a desk booking, and a failed desk booking;
+- a completed check-in, and a failed check-in;
+- an expired session during `--watch`, and a `--watch` that stopped on an unexpected error;
+- any other failed run, as "garaje failed" with the error message, except wrong usage and a missing
+  or invalid configuration, which you see in the terminal;
+- the prompt to approve an Okta push or to sign in in the browser window.
+
+A watch round that finds nothing is not announced.
 
 ## What has been checked, and where
 
-The tool has been run against one iOffice tenant, with Okta sign-in, from WSL: the wizard, sign-in,
-status and a dry-run booking. Not checked against a real system: the `manual` sign-in with other
-identity providers, macOS notifications, and tenants whose rules or floor plans are set up
-differently. Everything else is covered by tests against an in-memory iOffice.
+Run for real against one iOffice tenant (Okta sign-in, from WSL): the wizard, sign-in, status and
+a dry-run booking.
+
+Not yet run for real: an actual booking request, check-in, the cancellation watch, the desk
+booking, `manual` sign-in, and `notify-send` and macOS notifications.
+
+Not covered by automated tests either: the browser session adapter and the composition root
+(`main.js`, including the restart for the extra CA file). Those are checked by hand. The rest is
+tested against an in-memory iOffice and a local HTTP server.
 
 ## Development
 
@@ -140,7 +179,8 @@ npm run verify     # lint, type check and tests
 npm run mutation   # mutation testing; no surviving mutant is accepted
 ```
 
-The code is layered, and ESLint enforces the direction of the dependencies:
+The code is layered, and ESLint enforces the dependency direction for the domain and application
+layers:
 
 - `src/domain` — pure rules: time zones and booking windows, lead-time rules, floor-plan
   footprints, candidate selection, configuration. No I/O and no clock.
