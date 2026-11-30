@@ -40,9 +40,9 @@ describe('footprint', () => {
   });
 
   it('keeps the first of two equally small rectangles', () => {
-    const f = footprint({ roomId: 1, area: 6, points: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 0, y: 3 }] });
-    expect(f?.widthM).toBeCloseTo(3, 9);
-    expect(f?.lengthM).toBeCloseTo(4, 9);
+    const f = footprint({ roomId: 1, area: 2, points: [{ x: 0, y: 2 }, { x: 0, y: 0 }, { x: 2, y: 0 }] });
+    expect(f?.widthM).toBeCloseTo(2, 9);
+    expect(f?.lengthM).toBeCloseTo(2, 9);
   });
 
   it.each([
@@ -121,7 +121,7 @@ describe('selectCandidates', () => {
 
   it('includes descriptions when skipIfDescription is off', () => {
     const result = selectCandidates(rooms, shapes, parking({ skipIfDescription: false }), slot);
-    expect(result.map((c) => c.id)).toContain(5);
+    expect(result.map((c) => c.id)).toEqual([2, 1, 5, 3]);
   });
 
   it('sorts floors missing from the config last', () => {
