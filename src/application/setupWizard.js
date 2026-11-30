@@ -1,10 +1,9 @@
-import { parseBaseUrl, parseConfig } from '../domain/config.js';
+import { parseBaseUrl, parseConfig, SPKI_HASH } from '../domain/config.js';
 import { printable } from '../domain/text.js';
 import { askChoice, askText } from './prompts.js';
 import { askSchedule, pickBuilding, pickCenter, pickDesk, pickRoomTypeAndFloors, pickSizes, resolveLeadMinutes } from './setupSteps.js';
 
 const TENANT = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/i;
-const SPKI_HASH = /^[A-Za-z0-9+/]{43}=$/;
 
 /** @param {string} raw @returns {string|undefined} */
 function parseAddress(raw) {

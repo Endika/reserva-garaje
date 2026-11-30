@@ -1,11 +1,10 @@
-import { isValidTimeZone } from '../domain/config.js';
+import { HHMM, isValidTimeZone, startsBeforeEnd } from '../domain/config.js';
 import { leadMinutesFor } from '../domain/leadTime.js';
 import { askChoice, askMany, askText } from './prompts.js';
 
 const MAX_MATCHES = 20;
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const DAY_BY_TOKEN = new Map(DAYS.flatMap((day, i) => [[day, i], [String(i), i]]));
-const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** @typedef {import('./prompts.js').Talk} Talk */
 
@@ -129,7 +128,7 @@ export async function askSchedule({ prompter, say }) {
   for (;;) {
     const start = String(await askText({ prompter }, 'Start time (HH:MM)', { parse: parseTime }));
     const end = String(await askText({ prompter }, 'End time (HH:MM)', { parse: parseTime }));
-    if (start < end) return { weekdays, start, end };
+    if (startsBeforeEnd(start, end)) return { weekdays, start, end };
     say('The start time must be earlier than the end time');
   }
 }

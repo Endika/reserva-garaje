@@ -397,6 +397,16 @@ describe('bookDesk', () => {
     expect(s.notifier.sent).toHaveLength(1);
   });
 
+  it('recognises the desk by its id, not by its name', async () => {
+    const renamed = setup({ rooms: [parkingRoom(1), { ...deskRooms[1], name: 'Renamed desk' }], config: deskConfig() });
+    await renamed.office.gateway.reserve({ userId: USER, roomId: 9, centerId: 20, slot: renamed.slot });
+    expect((await bookDesk(renamed.deps, input(renamed))).already).toBe(true);
+
+    const lookalike = setup({ rooms: [...deskRooms, { ...parkingRoom(10), name: 'D9', typeId: 31, floorId: 50 }], config: deskConfig() });
+    await lookalike.office.gateway.reserve({ userId: USER, roomId: 10, centerId: 20, slot: lookalike.slot });
+    expect((await bookDesk(lookalike.deps, input(lookalike))).already).toBe(false);
+  });
+
   it('only counts overlapping reservations of the configured desk', async () => {
     const s = setup({ rooms: deskRooms, config: deskConfig() });
     const hour = 3600000;

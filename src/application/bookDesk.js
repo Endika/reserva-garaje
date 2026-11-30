@@ -16,7 +16,7 @@ export async function bookDesk({ gateway, clock, logger, notifier }, { config, u
   const slot = bookingSlot(date, config);
   const holdsDesk = async () =>
     (await gateway.reservations(userId, slot.start - HALF_DAY_MS, slot.end + HALF_DAY_MS)).some(
-      (r) => r.room.name === desk.name && r.start < slot.end && r.end > slot.start,
+      (r) => r.room.id === desk.roomId && r.start < slot.end && r.end > slot.start,
     );
 
   if (await holdsDesk()) {
