@@ -31,5 +31,13 @@
     "globals": "^17.14.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "@stryker-mutator/core": {
+      "minimatch": "^11.0.1"
+    },
+    "typed-rest-client": {
+      "qs": "^6.16.1"
+    }
   }
 }
