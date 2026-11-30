@@ -7,6 +7,7 @@ import { writeFileSecure } from './secureWrite.js';
 /** @param {string} path */
 export function createFileConfigStore(path) {
   return {
+    path,
     exists: () => existsSync(path),
 
     load() {

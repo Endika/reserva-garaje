@@ -30,3 +30,19 @@ export function createMemoryLogger() {
   const lines = [];
   return { lines, info: (/** @type {string} */ message) => void lines.push(message) };
 }
+
+/** @param {string[]} answers */
+export function createScriptedPrompter(answers) {
+  const queue = [...answers];
+  /** @type {string[]} */
+  const asked = [];
+  return {
+    asked,
+    ask: async (/** @type {string} */ question) => {
+      asked.push(question);
+      const answer = queue.shift();
+      if (answer === undefined) throw new Error(`scripted prompter: no answer left for "${question}"`);
+      return answer;
+    },
+  };
+}
