@@ -1,0 +1,107 @@
+import { NetworkError } from '../../src/application/errors.js';
+
+const TYPE_NAMES = new Map([
+  [30, 'Parking'],
+  [31, 'Desk'],
+]);
+
+/**
+ * @param {{
+ *   user?: {id:number,name:string},
+ *   rooms: Omit<import('../../src/domain/types.js').Room,'busy'>[],
+ *   shapes?: import('../../src/domain/types.js').RoomShape[],
+ *   clock: {now(): number},
+ *   leadMinutes: number,
+ *   serverOffsetMs?: number,
+ * }} options
+ */
+export function createFakeIoffice({
+  user = { id: 7, name: 'Sam Doe' },
+  rooms,
+  shapes = [],
+  clock,
+  leadMinutes,
+  serverOffsetMs = 0,
+}) {
+  /** @type {{id:number,userId:number,roomId:number,start:number,end:number,checkedIn:boolean}[]} */
+  const stored = [];
+  /** @type {{stored:boolean}|null} */
+  let networkFailure = null;
+  let nextId = 1;
+  /** @type {Map<number, number>} */
+  const reserveCalls = new Map();
+  let shapesCalls = 0;
+
+  const overlaps = (/** @type {{start:number,end:number}} */ a, /** @type {{start:number,end:number}} */ b) =>
+    a.start < b.end && a.end > b.start;
+
+  /** @type {import('../../src/application/ports.js').ReservationGateway} */
+  const gateway = {
+    currentUser: async () => user,
+    serverOffsetMs: async () => serverOffsetMs,
+    rooms: async (floorIds) =>
+      rooms
+        .filter((r) => floorIds.includes(r.floorId))
+        .map((r) => ({
+          ...r,
+          busy: stored.filter((s) => s.roomId === r.id).map((s) => ({ start: s.start, end: s.end })),
+        })),
+    shapes: async () => {
+      shapesCalls++;
+      return shapes;
+    },
+    reservations: async (userId, fromMs, toMs) =>
+      stored
+        .filter((s) => s.userId === userId && s.start < toMs && s.end > fromMs)
+        .map((s) => {
+          const room = rooms.find((r) => r.id === s.roomId);
+          if (!room) throw new Error(`Unknown room ${s.roomId}`);
+          return {
+            id: s.id,
+            start: s.start,
+            end: s.end,
+            checkedIn: s.checkedIn,
+            room: {
+              id: room.id,
+              name: room.name,
+              typeId: room.typeId,
+              typeName: TYPE_NAMES.get(room.typeId) ?? 'Other',
+            },
+          };
+        }),
+    reserve: async ({ userId, roomId, slot }) => {
+      reserveCalls.set(roomId, (reserveCalls.get(roomId) ?? 0) + 1);
+      const failure = networkFailure;
+      networkFailure = null;
+      if (failure && !failure.stored) throw new NetworkError('connection reset');
+      if (clock.now() < slot.start - leadMinutes * 60000) {
+        return { ok: false, code: 'reservations.error.Max_Lead_Time' };
+      }
+      if (stored.some((s) => s.roomId === roomId && overlaps(s, slot))) {
+        return { ok: false, code: 'reservations.error.Room_Unavailable' };
+      }
+      stored.push({ id: nextId++, userId, roomId, start: slot.start, end: slot.end, checkedIn: false });
+      if (failure) throw new NetworkError('connection reset');
+      return { ok: true };
+    },
+    checkIn: async (reservationId) => {
+      const found = stored.find((s) => s.id === reservationId);
+      if (!found) return { ok: false, code: 'reservations.error.Not_Found' };
+      found.checkedIn = true;
+      return { ok: true };
+    },
+  };
+
+  return {
+    gateway,
+    stored,
+    reserveCalls,
+    shapesCalls: () => shapesCalls,
+    failNextReserveWithNetworkError: (/** @type {{stored:boolean}} */ options) => {
+      networkFailure = options;
+    },
+    takeRoom: (/** @type {number} */ roomId, /** @type {{start:number,end:number}} */ slot) => {
+      stored.push({ id: nextId++, userId: 999, roomId, start: slot.start, end: slot.end, checkedIn: false });
+    },
+  };
+}
