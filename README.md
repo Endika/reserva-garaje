@@ -22,13 +22,15 @@ opens, watches for cancellations when everything is taken, and checks you in on 
 - **Watches for cancellations** and takes the first suitable space that frees up.
 - **Checks you in** to the day's reservations.
 
-## Requirements
+## Getting started
+
+### Requirements
 
 - Node.js 22 or later.
 - An iOffice account at your company (`https://<company>.iofficeconnect.com`).
 - Linux, macOS or Windows through WSL. Desktop notifications are optional.
 
-## Install
+### Install
 
 ```sh
 git clone <this repository> reserva-garaje
@@ -43,7 +45,7 @@ To call it as `garaje` from anywhere, link the launcher into a directory on your
 ln -s "$PWD/bin/garaje" ~/.local/bin/garaje
 ```
 
-## Set up
+### Set up
 
 ```sh
 garaje --init
@@ -61,7 +63,7 @@ your iOffice:
 It reads how far in advance spaces can be booked from your iOffice rules and writes `config.json`
 in the project directory. Nothing is booked during set-up.
 
-## Use
+## Usage
 
 ```text
 garaje                     Book the next target date, waiting for the booking window to open
@@ -83,19 +85,26 @@ Tuesday shortly before the start time, and `garaje --checkin` on Monday morning.
 `garaje` does not run in the background by itself. Start it a few minutes before the window opens
 and leave the terminal open, or schedule it with cron or a systemd timer.
 
-### Running unattended
-
-Run `garaje --login` from a terminal first. A scheduled run cannot show a sign-in window, so in
-`manual` mode it fails once the session has expired; in `okta-push` mode it sends a push and waits
-for you to approve it. Desktop notifications usually do not work
-without a desktop session. Failures are written to `logs/` and announced when a notifier works.
-
 ### Exit codes
 
 `0` success, `1` nothing was booked or something stayed pending (it also covers an unexpected error
 and a declined overwrite in `--init`), `2` session or configuration problem, `64` wrong usage.
 A running `--watch` ends with exit code 2 when the session expires in `manual` mode. If a space is
 already held for the `--date` of a `--watch`, it exits `0`, like the booking command.
+
+## Layout
+
+The code is layered, and ESLint enforces the dependency direction for the domain and application
+layers:
+
+- `src/domain` — pure rules: time zones and booking windows, lead-time rules, floor-plan
+  footprints, candidate selection, configuration. No I/O and no clock.
+- `src/application` — use cases. They depend on the domain and on ports (`ports.js`); everything
+  else is injected.
+- `src/infrastructure` — adapters for the ports: iOffice over HTTP, the browser session,
+  notifications, files.
+- `src/cli` — argument parsing and the composition root (`main.js`), the only place where real
+  adapters are created.
 
 ## Configuration
 
@@ -131,22 +140,12 @@ changed with the `GARAJE_CONFIG` environment variable. See [`config.example.json
 The session is kept in `.session.json`, readable only by you. Your password is never asked for,
 stored or seen by the tool.
 
-### Files the tool writes
-
-- `config.json`: your settings (or the path in `GARAJE_CONFIG`).
-- `.session.json`: the session cookies, readable only by you.
-- `logs/`: one file per day, named by UTC date. It contains your name and your iOffice user id. It
-  is never rotated; delete old files yourself.
-
-`.session.json` and `logs/` live in the project directory even when `GARAJE_CONFIG` points
-elsewhere.
-
 ### Networks that inspect TLS
 
 If your company replaces certificates on the way, give the wizard the CA certificate file and, for
 the browser, the SPKI hashes of that CA. Certificate checking is never switched off.
 
-### Notifications
+## What reaches you
 
 With `"notify": "auto"` the tool uses what the system offers: Windows toasts from WSL,
 `notify-send` on Linux, Notification Center on macOS. These are announced:
@@ -163,7 +162,34 @@ With `"notify": "auto"` the tool uses what the system offers: Windows toasts fro
 
 A watch round that finds nothing is not announced.
 
-## What has been checked, and where
+## Cron
+
+Run `garaje --login` from a terminal first. A scheduled run cannot show a sign-in window, so in
+`manual` mode it fails once the session has expired; in `okta-push` mode it sends a push and waits
+for you to approve it. Desktop notifications usually do not work
+without a desktop session. Failures are written to `logs/` and announced when a notifier works.
+
+## Quality gates
+
+```sh
+npm run verify     # lint, type check and tests
+npm run mutation   # mutation testing; no surviving mutant is accepted
+```
+
+Tests use in-memory fakes of the ports instead of mocks, so they assert outcomes: what was stored,
+what was announced, when the request was sent.
+
+## What this stores, and where
+
+- `config.json`: your settings (or the path in `GARAJE_CONFIG`).
+- `.session.json`: the session cookies, readable only by you.
+- `logs/`: one file per day, named by UTC date. It contains your name and your iOffice user id. It
+  is never rotated; delete old files yourself.
+
+`.session.json` and `logs/` live in the project directory even when `GARAJE_CONFIG` points
+elsewhere.
+
+## Limitations
 
 Run for real against one iOffice tenant (Okta sign-in, from WSL): the wizard, sign-in, status and
 a dry-run booking.
@@ -174,25 +200,3 @@ booking, `manual` sign-in, and `notify-send` and macOS notifications.
 Not covered by automated tests either: the browser session adapter and the composition root
 (`main.js`, including the restart for the extra CA file). Those are checked by hand. The rest is
 tested against an in-memory iOffice and a local HTTP server.
-
-## Development
-
-```sh
-npm run verify     # lint, type check and tests
-npm run mutation   # mutation testing; no surviving mutant is accepted
-```
-
-The code is layered, and ESLint enforces the dependency direction for the domain and application
-layers:
-
-- `src/domain` — pure rules: time zones and booking windows, lead-time rules, floor-plan
-  footprints, candidate selection, configuration. No I/O and no clock.
-- `src/application` — use cases. They depend on the domain and on ports (`ports.js`); everything
-  else is injected.
-- `src/infrastructure` — adapters for the ports: iOffice over HTTP, the browser session,
-  notifications, files.
-- `src/cli` — argument parsing and the composition root (`main.js`), the only place where real
-  adapters are created.
-
-Tests use in-memory fakes of the ports instead of mocks, so they assert outcomes: what was stored,
-what was announced, when the request was sent.
