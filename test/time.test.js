@@ -46,9 +46,25 @@ describe('nextTargetDate', () => {
     expect(nextTargetDate(now, cfg)).toBe(expected);
   });
 
-  test('throws when no weekday falls within the horizon', () => {
-    const lead = makeConfig({ parking: { ...cfg.parking, leadMinutes: 60 * 24 * 40 } });
-    expect(() => nextTargetDate(Date.UTC(2026, 10, 30, 9, 0), lead)).toThrow('No target date found');
+  test('throws when no weekday is configured', () => {
+    expect(() => nextTargetDate(Date.UTC(2026, 10, 30, 9, 0), makeConfig({ weekdays: [] }))).toThrow('No target date found');
+  });
+
+  test.each([
+    ['14-day lead', 14, '2026-12-14'],
+    ['30-day lead', 30, '2026-12-30'],
+  ])('finds the first target for a %s', (_name, days, expected) => {
+    const lead = makeConfig({ parking: { ...cfg.parking, leadMinutes: days * 1440 } });
+    expect(nextTargetDate(Date.UTC(2026, 10, 30, 9, 0), lead)).toBe(expected);
+  });
+
+  test.each([
+    ['a whole number of days', 1440, '2026-12-01'],
+    ['a part of a day rounds up', 1441, '2026-12-01'],
+    ['the furthest weekday', 1440 * 6, '2026-12-12'],
+  ])('scans far enough for %s', (_name, leadMinutes, expected) => {
+    const only = makeConfig({ weekdays: [new Date(expected + 'T12:00:00Z').getUTCDay()], parking: { ...cfg.parking, leadMinutes } });
+    expect(nextTargetDate(Date.UTC(2026, 10, 30, 9, 0), only)).toBe(expected);
   });
 
   test('counts weekdays in the configured zone, not UTC', () => {
@@ -69,8 +85,25 @@ describe('openDates', () => {
     expect(openDates(now, cfg)).toEqual(expected);
   });
 
-  test('looks no further than eight days ahead', () => {
-    const wide = makeConfig({ weekdays: [0, 1, 2, 3, 4, 5, 6], parking: { ...cfg.parking, leadMinutes: 60 * 24 * 30 } });
-    expect(openDates(Date.UTC(2026, 10, 30, 0, 0), wide)).toHaveLength(8);
+  test.each([
+    [14, '2026-12-13'],
+    [30, '2026-12-29'],
+  ])('lists every open day for a %i-day lead', (days, last) => {
+    const wide = makeConfig({ weekdays: [0, 1, 2, 3, 4, 5, 6], parking: { ...cfg.parking, leadMinutes: days * 1440 } });
+    const dates = openDates(Date.UTC(2026, 10, 30, 0, 0), wide);
+    expect(dates).toHaveLength(days);
+    expect(dates[0]).toBe('2026-11-30');
+    expect(dates.at(-1)).toBe(last);
+  });
+
+  test('a part of a day in the lead still reaches the last open day', () => {
+    const wide = makeConfig({ weekdays: [0, 1, 2, 3, 4, 5, 6], parking: { ...cfg.parking, leadMinutes: 1440 * 2 + 1 } });
+    expect(openDates(Date.UTC(2026, 10, 30, 12, 0), wide)).toEqual(['2026-12-01', '2026-12-02']);
+  });
+
+  test('does not skip the Sunday of a spring-forward night', () => {
+    const sunday = makeConfig({ weekdays: [0] });
+    // 23:30 in Madrid on Saturday 2027-03-27: 24 h later is already Monday.
+    expect(openDates(Date.UTC(2027, 2, 27, 22, 30), sunday)).toEqual(['2027-03-28']);
   });
 });

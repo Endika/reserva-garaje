@@ -78,9 +78,12 @@ export function bookingSlot(date, config) {
  * @returns {string[]} calendar dates from today in the zone that fall on a configured weekday
  */
 function candidateDates(nowMs, config, days) {
+  const [y, m, d] = ymd(nowMs, config.timeZone).split('-').map(Number);
   const dates = [];
+  // Stryker disable next-line EqualityOperator: both horizons already reach past the last date that can qualify
   for (let i = 0; i < days; i++) {
-    const date = ymd(nowMs + i * DAY_MS, config.timeZone);
+    // Calendar steps from a UTC-noon anchor: adding 24 h to `now` skips a day across a clock change.
+    const date = new Date(Date.UTC(y, m - 1, d + i, 12)).toISOString().slice(0, 10);
     // Stryker disable next-line StringLiteral: a bare date parses as UTC midnight, the same weekday
     if (config.weekdays.includes(new Date(date + 'T12:00:00Z').getUTCDay())) {
       dates.push(date);
@@ -89,13 +92,16 @@ function candidateDates(nowMs, config, days) {
   return dates;
 }
 
+/** @param {import('./types.js').Config} config */
+const leadDays = (config) => Math.ceil(config.parking.leadMinutes / 1440);
+
 /**
  * @param {number} nowMs
  * @param {import('./types.js').Config} config
  * @returns {string}
  */
 export function nextTargetDate(nowMs, config) {
-  const found = candidateDates(nowMs, config, 14).find(
+  const found = candidateDates(nowMs, config, leadDays(config) + 8).find(
     (date) => bookingSlot(date, config).opensAt > nowMs - DAY_MS,
   );
   if (found === undefined) throw new Error('No target date found');
@@ -108,7 +114,7 @@ export function nextTargetDate(nowMs, config) {
  * @returns {string[]}
  */
 export function openDates(nowMs, config) {
-  return candidateDates(nowMs, config, 8).filter((date) => {
+  return candidateDates(nowMs, config, leadDays(config) + 2).filter((date) => {
     const slot = bookingSlot(date, config);
     return slot.start > nowMs && slot.opensAt <= nowMs;
   });
