@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { NetworkError } from '../src/application/errors.js';
 import { bookDesk } from '../src/application/bookDesk.js';
 import { attemptBooking, bookParking, existingParking, loadCandidates } from '../src/application/bookParking.js';
 import { runScheduledBooking } from '../src/application/scheduledBooking.js';
@@ -51,38 +52,13 @@ const input = (/** @type {ReturnType<typeof setup>} */ s, extra = {}) => ({
 });
 
 describe('bookParking', () => {
-  it('logs refusals', async () => {
-    const s = setup();
-    const preloaded = await loadCandidates(s.deps, { config: s.config, slot: s.slot });
-    s.office.takeRoom(1, s.slot);
-    await bookParking(s.deps, input(s, { preloaded }));
-    expect(s.logger.lines).toContain('P1 refused: reservations.error.Room_Unavailable');
-  });
-
-  it('refreshes stale candidates and keeps going when the refresh finds free ones', async () => {
-    const s = setup();
-    const result = await bookParking(s.deps, input(s, { preloaded: [] }));
-    expect(result.room).toBe('P1');
-    expect(s.logger.lines).toContain('No free parking space; refreshing in 1 s');
-  });
-
-  it('retries once more at exactly the end of the grace period', async () => {
-    const s = setup({ startOffsetMs: 20000, serverLeadMinutes: 8639 });
-    await bookParking(s.deps, input(s));
-    expect(s.office.reserveCalls.get(1)).toBe(2);
-  });
-
-  it('rethrows unexpected errors', async () => {
-    const s = setup();
-    const gateway = { ...s.office.gateway, reserve: async () => { throw new Error('boom'); } };
-    await expect(bookParking({ ...s.deps, gateway }, input(s))).rejects.toThrow('boom');
-  });
-
   it('books the first free candidate in preference order and notifies once', async () => {
     const s = setup({ rooms: [parkingRoom(1, { floorId: 41 }), parkingRoom(2, { floorId: 42 })] });
     const result = await bookParking(s.deps, input(s));
     expect(result).toEqual({ booked: true, already: false, room: 'P2' });
-    expect(s.office.stored.map((r) => r.roomId)).toEqual([2]);
+    expect(s.office.stored).toEqual([
+      { id: 1, userId: USER, roomId: 2, centerId: 20, start: s.slot.start, end: s.slot.end, checkedIn: false },
+    ]);
     expect(s.notifier.sent).toEqual([{ title: 'Parking space booked', message: 'P2 on 2026-12-02 08:45-16:00' }]);
   });
 
@@ -94,6 +70,7 @@ describe('bookParking', () => {
     expect(result.room).toBe('P2');
     expect(s.office.stored.filter((r) => r.userId === USER).map((r) => r.roomId)).toEqual([2]);
     expect(s.office.reserveCalls.get(1)).toBe(1);
+    expect(s.logger.lines).toContain('P1 refused: reservations.error.Room_Unavailable');
   });
 
   it('stores nothing and stays quiet on a dry run', async () => {
@@ -152,6 +129,56 @@ describe('bookParking', () => {
     expect(s.notifier.sent).toHaveLength(1);
   });
 
+  it('backs off and ends at the deadline when every request fails with a network error', async () => {
+    const config = makeConfig({ retryWindowSeconds: 5 });
+    const s = setup({ config });
+    const gateway = { ...s.office.gateway, reserve: async () => { throw new NetworkError('down'); } };
+    const result = await bookParking({ ...s.deps, gateway }, input(s));
+    expect(result).toEqual({ booked: false, already: false });
+    expect(s.clock.now()).toBeGreaterThanOrEqual(s.slot.opensAt + 5000);
+    expect(s.office.stored).toEqual([]);
+    expect(s.notifier.sent.map((n) => n.title)).toEqual(['Parking booking failed']);
+  });
+
+  it('never books a second room while the outcome of a stored request is unknown', async () => {
+    const s = setup();
+    s.office.failNextReserveWithNetworkError({ stored: true });
+    const flaky = s.office.gateway.reservations;
+    let calls = 0;
+    const gateway = {
+      ...s.office.gateway,
+      reservations: async (/** @type {number} */ u, /** @type {number} */ f, /** @type {number} */ t) => {
+        // First call is the pre-check in bookParking, the second is the verification after the failed reserve.
+        if (++calls === 2) throw new NetworkError('down');
+        return flaky(u, f, t);
+      },
+    };
+    const result = await bookParking({ ...s.deps, gateway }, input(s));
+    expect(result).toEqual({ booked: true, already: false, room: 'P1' });
+    expect(s.office.stored).toHaveLength(1);
+    expect(s.office.reserveCalls.has(2)).toBe(false);
+    expect(s.notifier.sent.map((n) => n.title)).toEqual(['Parking space booked']);
+  });
+
+  it('keeps verifying through repeated network errors before trying another room', async () => {
+    const s = setup();
+    s.office.failNextReserveWithNetworkError({ stored: false });
+    const failing = s.office.gateway.reservations;
+    let calls = 0;
+    const gateway = {
+      ...s.office.gateway,
+      reservations: async (/** @type {number} */ u, /** @type {number} */ f, /** @type {number} */ t) => {
+        if (++calls >= 2 && calls <= 4) throw new NetworkError('down');
+        return failing(u, f, t);
+      },
+    };
+    const before = s.clock.now();
+    const result = await bookParking({ ...s.deps, gateway }, input(s));
+    expect(result.room).toBe('P1');
+    expect(s.office.stored).toHaveLength(1);
+    expect(s.clock.now() - before).toBe(1500);
+  });
+
   it('fails after the one-second refresh when nothing is free', async () => {
     const s = setup();
     s.office.takeRoom(1, s.slot);
@@ -173,6 +200,35 @@ describe('bookParking', () => {
     expect([...s.office.reserveCalls.entries()]).toEqual([[1, 1], [2, 1]]);
     expect(s.notifier.sent).toHaveLength(1);
   });
+
+  it('refreshes stale candidates and keeps going when the refresh finds free ones', async () => {
+    const s = setup();
+    const result = await bookParking(s.deps, input(s, { preloaded: [] }));
+    expect(result.room).toBe('P1');
+    expect(s.logger.lines).toContain('No free parking space; refreshing in 1 s');
+  });
+
+  it('rethrows unexpected errors from the verification between passes', async () => {
+    const s = setup();
+    s.office.failNextReserveWithNetworkError({ stored: true });
+    let calls = 0;
+    const gateway = {
+      ...s.office.gateway,
+      reservations: async (/** @type {number} */ u, /** @type {number} */ f, /** @type {number} */ t) => {
+        if (++calls === 2) throw new NetworkError('down');
+        if (calls === 3) throw new Error('boom');
+        return s.office.gateway.reservations(u, f, t);
+      },
+    };
+    await expect(bookParking({ ...s.deps, gateway }, input(s))).rejects.toThrow('boom');
+  });
+
+  it('retries once more at exactly the end of the grace period', async () => {
+    const s = setup({ startOffsetMs: 20000, serverLeadMinutes: 8639 });
+    await bookParking(s.deps, input(s));
+    expect(s.office.reserveCalls.get(1)).toBe(2);
+  });
+
 });
 
 describe('loadCandidates', () => {
@@ -199,6 +255,39 @@ describe('existingParking and attemptBooking', () => {
     expect(await existingParking(s.deps, { config: s.config, userId: USER, slot: s.slot })).toBeNull();
   });
 
+  it('reports a dry run and a recovered network error without lead-time closure', async () => {
+    const s = setup();
+    const candidates = await loadCandidates(s.deps, { config: s.config, slot: s.slot });
+    const base = { config: s.config, userId: USER, slot: s.slot, candidates };
+    expect(await attemptBooking(s.deps, { ...base, dryRun: true })).toEqual({ booked: true, room: 'P1', leadTimeClosed: false, refusedIds: [], networkError: false, unknownOutcome: false });
+    expect(s.logger.lines).toContain('Dry run: would book P1');
+    s.office.failNextReserveWithNetworkError({ stored: true });
+    expect(await attemptBooking(s.deps, { ...base, dryRun: false })).toEqual({ booked: true, room: 'P1', leadTimeClosed: false, refusedIds: [], networkError: true, unknownOutcome: false });
+    expect(s.logger.lines).toContain('Network error booking P1; checking whether it went through');
+  });
+
+  it('stops the pass when it cannot verify a failed request', async () => {
+    const s = setup();
+    const candidates = await loadCandidates(s.deps, { config: s.config, slot: s.slot });
+    s.office.failNextReserveWithNetworkError({ stored: true });
+    s.office.failNextReservationsWithNetworkError(1);
+    const outcome = await attemptBooking(s.deps, { config: s.config, userId: USER, slot: s.slot, candidates, dryRun: false });
+    expect(outcome).toEqual({ booked: false, leadTimeClosed: false, refusedIds: [], networkError: true, unknownOutcome: true });
+    expect(s.office.reserveCalls.has(2)).toBe(false);
+    expect(s.logger.lines).toContain('Could not verify the reservation; outcome unknown');
+  });
+
+  it('does not mutate or reserve occupied candidates', async () => {
+    const s = setup();
+    s.office.takeRoom(1, s.slot);
+    const candidates = await loadCandidates(s.deps, { config: s.config, slot: s.slot });
+    const snapshot = structuredClone(candidates);
+    const outcome = await attemptBooking(s.deps, { config: s.config, userId: USER, slot: s.slot, candidates, dryRun: false });
+    expect(outcome).toEqual({ booked: true, room: 'P2', leadTimeClosed: false, refusedIds: [], networkError: false, unknownOutcome: false });
+    expect(candidates).toEqual(snapshot);
+    expect(s.office.reserveCalls.has(1)).toBe(false);
+  });
+
   it('only matches reservations that overlap the slot', async () => {
     const s = setup();
     const hour = 3600000;
@@ -209,64 +298,24 @@ describe('existingParking and attemptBooking', () => {
     expect(await existingParking(s.deps, { config: s.config, userId: USER, slot: s.slot })).toBeNull();
   });
 
-  it('reports a dry run and a recovered network error without lead-time closure', async () => {
-    const s = setup();
-    const candidates = await loadCandidates(s.deps, { config: s.config, slot: s.slot });
-    const base = { config: s.config, userId: USER, slot: s.slot, candidates };
-    expect(await attemptBooking(s.deps, { ...base, dryRun: true })).toEqual({ booked: true, room: 'P1', leadTimeClosed: false, refusedIds: [] });
-    expect(s.logger.lines).toContain('Dry run: would book P1');
-    s.office.failNextReserveWithNetworkError({ stored: true });
-    expect(await attemptBooking(s.deps, { ...base, dryRun: false })).toEqual({ booked: true, room: 'P1', leadTimeClosed: false, refusedIds: [] });
-    expect(s.logger.lines).toContain('Network error booking P1; checking whether it went through');
-  });
-
   it('rethrows errors that are not network errors', async () => {
     const s = setup();
-    const gateway = { ...s.office.gateway, reserve: async () => { throw new Error('boom'); } };
     const candidates = await loadCandidates(s.deps, { config: s.config, slot: s.slot });
-    await expect(
-      attemptBooking({ gateway, logger: s.logger }, { config: s.config, userId: USER, slot: s.slot, candidates, dryRun: false }),
-    ).rejects.toThrow('boom');
-  });
-
-  it('does not mutate or reserve occupied candidates', async () => {
-    const s = setup();
-    s.office.takeRoom(1, s.slot);
-    const candidates = await loadCandidates(s.deps, { config: s.config, slot: s.slot });
-    const snapshot = structuredClone(candidates);
-    const outcome = await attemptBooking(s.deps, { config: s.config, userId: USER, slot: s.slot, candidates, dryRun: false });
-    expect(outcome).toEqual({ booked: true, room: 'P2', leadTimeClosed: false, refusedIds: [] });
-    expect(candidates).toEqual(snapshot);
-    expect(s.office.reserveCalls.has(1)).toBe(false);
+    const boom = async () => { throw new Error('boom'); };
+    const request = { config: s.config, userId: USER, slot: s.slot, candidates, dryRun: false };
+    await expect(attemptBooking({ gateway: { ...s.office.gateway, reserve: boom }, logger: s.logger }, request)).rejects.toThrow('boom');
+    const unverifiable = {
+      ...s.office.gateway,
+      reserve: async () => { throw new NetworkError('down'); },
+      reservations: boom,
+    };
+    await expect(attemptBooking({ gateway: unverifiable, logger: s.logger }, request)).rejects.toThrow('boom');
   });
 });
 
 describe('bookDesk', () => {
   const deskRooms = [parkingRoom(1), { ...parkingRoom(9), name: 'D9', typeId: 31, floorId: 50 }];
   const deskConfig = () => makeConfig({ desk: { roomId: 9, name: 'D9' } });
-
-  it('only counts overlapping reservations of the configured desk', async () => {
-    const s = setup({ rooms: deskRooms, config: deskConfig() });
-    const hour = 3600000;
-    s.clock.advance(8 * hour);
-    await s.office.gateway.reserve({ userId: USER, roomId: 1, centerId: 20, slot: s.slot });
-    await s.office.gateway.reserve({ userId: USER, roomId: 9, centerId: 20, slot: { start: s.slot.end, end: s.slot.end + hour } });
-    await s.office.gateway.reserve({ userId: USER, roomId: 9, centerId: 20, slot: { start: s.slot.start - hour, end: s.slot.start } });
-    expect((await bookDesk(s.deps, input(s))).already).toBe(false);
-  });
-
-  it('retries once more at exactly the end of the grace period and logs refusals', async () => {
-    const s = setup({ rooms: deskRooms, config: deskConfig(), startOffsetMs: 20000, serverLeadMinutes: 8639 });
-    await bookDesk(s.deps, input(s));
-    expect(s.office.reserveCalls.get(9)).toBe(2);
-    expect(s.logger.lines).toContain('D9 refused: reservations.error.Max_Lead_Time');
-  });
-
-  it('rethrows unexpected errors', async () => {
-    const s = setup({ rooms: deskRooms, config: deskConfig() });
-    const gateway = { ...s.office.gateway, reserve: async () => { throw new Error('boom'); } };
-    await expect(bookDesk({ ...s.deps, gateway }, input(s))).rejects.toThrow('boom');
-  });
 
   it('skips when no desk is configured', async () => {
     const s = setup();
@@ -289,7 +338,9 @@ describe('bookDesk', () => {
     expect(s.office.stored).toEqual([]);
     expect(s.logger.lines).toContain('Dry run: would book D9 on 2026-12-02');
     expect(await bookDesk(s.deps, input(s))).toEqual({ booked: true, already: false, skipped: false });
-    expect(s.office.stored.map((r) => r.roomId)).toEqual([9]);
+    expect(s.office.stored).toEqual([
+      { id: 1, userId: USER, roomId: 9, centerId: 20, start: s.slot.start, end: s.slot.end, checkedIn: false },
+    ]);
     expect(s.notifier.sent).toEqual([{ title: 'Desk booked', message: 'D9 on 2026-12-02' }]);
   });
 
@@ -325,6 +376,29 @@ describe('bookDesk', () => {
     expect(s.office.stored).toHaveLength(1);
     expect(s.office.reserveCalls.get(9)).toBe(calls);
     expect(s.notifier.sent).toHaveLength(1);
+  });
+
+  it('only counts overlapping reservations of the configured desk', async () => {
+    const s = setup({ rooms: deskRooms, config: deskConfig() });
+    const hour = 3600000;
+    s.clock.advance(8 * hour);
+    await s.office.gateway.reserve({ userId: USER, roomId: 1, centerId: 20, slot: s.slot });
+    await s.office.gateway.reserve({ userId: USER, roomId: 9, centerId: 20, slot: { start: s.slot.end, end: s.slot.end + hour } });
+    await s.office.gateway.reserve({ userId: USER, roomId: 9, centerId: 20, slot: { start: s.slot.start - hour, end: s.slot.start } });
+    expect((await bookDesk(s.deps, input(s))).already).toBe(false);
+  });
+
+  it('retries once more at exactly the end of the grace period and logs refusals', async () => {
+    const s = setup({ rooms: deskRooms, config: deskConfig(), startOffsetMs: 20000, serverLeadMinutes: 8639 });
+    await bookDesk(s.deps, input(s));
+    expect(s.office.reserveCalls.get(9)).toBe(2);
+    expect(s.logger.lines).toContain('D9 refused: reservations.error.Max_Lead_Time');
+  });
+
+  it('rethrows unexpected errors', async () => {
+    const s = setup({ rooms: deskRooms, config: deskConfig() });
+    const gateway = { ...s.office.gateway, reserve: async () => { throw new Error('boom'); } };
+    await expect(bookDesk({ ...s.deps, gateway }, input(s))).rejects.toThrow('boom');
   });
 });
 
@@ -365,9 +439,8 @@ describe('runScheduledBooking', () => {
 
   it('logs which candidates are free', async () => {
     const s = setup();
-    s.office.takeRoom(1, s.slot);
     await run(s);
-    expect(s.logger.lines).toContain('2 candidates, free: P2');
+    expect(s.logger.lines).toContain('2 candidates, free: P1, P2');
     const none = setup();
     none.office.takeRoom(1, none.slot);
     none.office.takeRoom(2, none.slot);
@@ -391,11 +464,29 @@ describe('runScheduledBooking', () => {
     expect(behind.clock.now()).toBe(behind.slot.opensAt + 150);
   });
 
-  it('prepares ten minutes before opening and loads candidates before the final wait', async () => {
+  it('preloads before the final wait and fires the booking request first', async () => {
     const s = setup({ startOffsetMs: -3600000 });
-    await run(s);
-    expect(s.logger.lines.some((l) => /2 candidates, free: P1, P2/.test(l))).toBe(true);
-    expect(s.clock.now()).toBe(s.slot.opensAt + 150);
+    /** @type {{name:string, at:number}[]} */
+    const calls = [];
+    const record = (/** @type {string} */ name) => calls.push({ name, at: s.clock.now() });
+    const g = s.office.gateway;
+    const gateway = {
+      ...g,
+      currentUser: () => (record('currentUser'), g.currentUser()),
+      serverOffsetMs: () => (record('serverOffsetMs'), g.serverOffsetMs()),
+      rooms: (/** @type {number[]} */ f) => (record('rooms'), g.rooms(f)),
+      shapes: (/** @type {number[]} */ f) => (record('shapes'), g.shapes(f)),
+      reservations: (/** @type {number} */ u, /** @type {number} */ a, /** @type {number} */ b) => (record('reservations'), g.reservations(u, a, b)),
+      reserve: (/** @type {Parameters<typeof g.reserve>[0]} */ r) => (record('reserve'), g.reserve(r)),
+    };
+    await runScheduledBooking({ ...s.deps, gateway }, { config: s.config, date: DATE, now: false, dryRun: false });
+    const fireAt = s.slot.opensAt + 150;
+    const before = calls.filter((c) => c.at < fireAt).map((c) => c.name);
+    expect(before).toContain('rooms');
+    expect(before).toContain('reservations');
+    expect(before).not.toContain('reserve');
+    const after = calls.filter((c) => c.at >= fireAt).map((c) => c.name);
+    expect(after).toEqual(['reserve']);
   });
 
   it('books immediately with now', async () => {

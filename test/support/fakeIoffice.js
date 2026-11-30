@@ -23,7 +23,7 @@ export function createFakeIoffice({
   leadMinutes,
   serverOffsetMs = 0,
 }) {
-  /** @type {{id:number,userId:number,roomId:number,start:number,end:number,checkedIn:boolean}[]} */
+  /** @type {{id:number,userId:number,roomId:number,centerId:number,start:number,end:number,checkedIn:boolean}[]} */
   const stored = [];
   /** @type {{stored:boolean}|null} */
   let networkFailure = null;
@@ -31,6 +31,7 @@ export function createFakeIoffice({
   /** @type {Map<number, number>} */
   const reserveCalls = new Map();
   let shapesCalls = 0;
+  let reservationsFailures = 0;
 
   const overlaps = (/** @type {{start:number,end:number}} */ a, /** @type {{start:number,end:number}} */ b) =>
     a.start < b.end && a.end > b.start;
@@ -50,8 +51,12 @@ export function createFakeIoffice({
       shapesCalls++;
       return shapes;
     },
-    reservations: async (userId, fromMs, toMs) =>
-      stored
+    reservations: async (userId, fromMs, toMs) => {
+      if (reservationsFailures > 0) {
+        reservationsFailures--;
+        throw new NetworkError('connection reset');
+      }
+      return stored
         .filter((s) => s.userId === userId && s.start < toMs && s.end > fromMs)
         .map((s) => {
           const room = rooms.find((r) => r.id === s.roomId);
@@ -68,8 +73,9 @@ export function createFakeIoffice({
               typeName: TYPE_NAMES.get(room.typeId) ?? 'Other',
             },
           };
-        }),
-    reserve: async ({ userId, roomId, slot }) => {
+        });
+    },
+    reserve: async ({ userId, roomId, centerId, slot }) => {
       reserveCalls.set(roomId, (reserveCalls.get(roomId) ?? 0) + 1);
       const failure = networkFailure;
       networkFailure = null;
@@ -80,7 +86,7 @@ export function createFakeIoffice({
       if (stored.some((s) => s.roomId === roomId && overlaps(s, slot))) {
         return { ok: false, code: 'reservations.error.Room_Unavailable' };
       }
-      stored.push({ id: nextId++, userId, roomId, start: slot.start, end: slot.end, checkedIn: false });
+      stored.push({ id: nextId++, userId, roomId, centerId, start: slot.start, end: slot.end, checkedIn: false });
       if (failure) throw new NetworkError('connection reset');
       return { ok: true };
     },
@@ -97,11 +103,14 @@ export function createFakeIoffice({
     stored,
     reserveCalls,
     shapesCalls: () => shapesCalls,
+    failNextReservationsWithNetworkError: (/** @type {number} */ n) => {
+      reservationsFailures = n;
+    },
     failNextReserveWithNetworkError: (/** @type {{stored:boolean}} */ options) => {
       networkFailure = options;
     },
     takeRoom: (/** @type {number} */ roomId, /** @type {{start:number,end:number}} */ slot) => {
-      stored.push({ id: nextId++, userId: 999, roomId, start: slot.start, end: slot.end, checkedIn: false });
+      stored.push({ id: nextId++, userId: 999, roomId, centerId: 20, start: slot.start, end: slot.end, checkedIn: false });
     },
   };
 }
