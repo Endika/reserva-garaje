@@ -32,6 +32,20 @@ export function createFakeIoffice({
   const reserveCalls = new Map();
   let shapesCalls = 0;
   let reservationsFailures = 0;
+  /** @type {{remaining:number, make:()=>Error}|null} */
+  let callFailure = null;
+  /** @type {{from:number,to:number}[]} */
+  const reservationQueries = [];
+  /** @type {number[]} */
+  const checkInCalls = [];
+  let checkInRefusedUntil = 0;
+
+  const failIfScheduled = () => {
+    if (callFailure && callFailure.remaining > 0) {
+      callFailure.remaining--;
+      throw callFailure.make();
+    }
+  };
 
   const overlaps = (/** @type {{start:number,end:number}} */ a, /** @type {{start:number,end:number}} */ b) =>
     a.start < b.end && a.end > b.start;
@@ -40,18 +54,22 @@ export function createFakeIoffice({
   const gateway = {
     currentUser: async () => user,
     serverOffsetMs: async () => serverOffsetMs,
-    rooms: async (floorIds) =>
-      rooms
+    rooms: async (floorIds) => {
+      failIfScheduled();
+      return rooms
         .filter((r) => floorIds.includes(r.floorId))
         .map((r) => ({
           ...r,
           busy: stored.filter((s) => s.roomId === r.id).map((s) => ({ start: s.start, end: s.end })),
-        })),
+        }));
+    },
     shapes: async () => {
       shapesCalls++;
       return shapes;
     },
     reservations: async (userId, fromMs, toMs) => {
+      failIfScheduled();
+      reservationQueries.push({ from: fromMs, to: toMs });
       if (reservationsFailures > 0) {
         reservationsFailures--;
         throw new NetworkError('connection reset');
@@ -91,6 +109,9 @@ export function createFakeIoffice({
       return { ok: true };
     },
     checkIn: async (reservationId) => {
+      failIfScheduled();
+      checkInCalls.push(reservationId);
+      if (clock.now() < checkInRefusedUntil) return { ok: false, code: 'reservations.error.Too_Early' };
       const found = stored.find((s) => s.id === reservationId);
       if (!found) return { ok: false, code: 'reservations.error.Not_Found' };
       found.checkedIn = true;
@@ -108,6 +129,20 @@ export function createFakeIoffice({
     },
     failNextReserveWithNetworkError: (/** @type {{stored:boolean}} */ options) => {
       networkFailure = options;
+    },
+    reservationQueries,
+    checkInCalls,
+    refuseCheckInUntil: (/** @type {number} */ ms) => {
+      checkInRefusedUntil = ms;
+    },
+    failNextCalls: (/** @type {number} */ n, /** @type {()=>Error} */ make) => {
+      callFailure = { remaining: n, make };
+    },
+    freeRoom: (/** @type {number} */ roomId, /** @type {{start:number,end:number}} */ slot) => {
+      for (let i = stored.length - 1; i >= 0; i--) {
+        const s = stored[i];
+        if (s && s.roomId === roomId && overlaps(s, slot)) stored.splice(i, 1);
+      }
     },
     takeRoom: (/** @type {number} */ roomId, /** @type {{start:number,end:number}} */ slot) => {
       stored.push({ id: nextId++, userId: 999, roomId, centerId: 20, start: slot.start, end: slot.end, checkedIn: false });
