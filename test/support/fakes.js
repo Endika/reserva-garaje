@@ -4,6 +4,7 @@ export function createFakeClock(/** @type {number} */ startMs, /** @type {(sleep
   return {
     now: () => current,
     sleep: async (/** @type {number} */ ms) => {
+      if (sleeps >= 10000) throw new Error('fake clock: too many sleeps');
       current += ms;
       onSleep(++sleeps);
     },

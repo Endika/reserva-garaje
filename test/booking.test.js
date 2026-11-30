@@ -270,7 +270,7 @@ describe('existingParking and attemptBooking', () => {
     const s = setup();
     const candidates = await loadCandidates(s.deps, { config: s.config, slot: s.slot });
     s.office.failNextReserveWithNetworkError({ stored: true });
-    s.office.failNextReservationsWithNetworkError(1);
+    s.office.failNextCalls(1, () => new NetworkError('connection reset'), 'reservations');
     const outcome = await attemptBooking(s.deps, { config: s.config, userId: USER, slot: s.slot, candidates, dryRun: false });
     expect(outcome).toEqual({ booked: false, leadTimeClosed: false, refusedIds: [], networkError: true, unknownOutcome: true });
     expect(s.office.reserveCalls.has(2)).toBe(false);

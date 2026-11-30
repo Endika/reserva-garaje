@@ -11,16 +11,36 @@ export async function watchCancellations({ gateway, clock, logger, notifier }, i
   const { config, userId, date, everySeconds, dryRun, stopAt } = input;
   /** @type {string[]} */
   const booked = [];
+  /** Days whose booking request may have gone through without us seeing the answer. */
+  const unconfirmed = new Set();
+  /** Days a dry run already reported, so later rounds do not repeat them. */
+  const reported = new Set();
+
+  /** @returns {Promise<boolean>} true when this booking ends an explicit-date watch */
+  const record = async (/** @type {string} */ day, /** @type {string|undefined} */ room) => {
+    booked.push(`${day} ${room}`);
+    if (dryRun) reported.add(day);
+    else await notifier.notify('Parking space booked', `${room} on ${day} ${config.start}-${config.end}`);
+    return date !== null;
+  };
 
   /** @returns {Promise<boolean>} true when an explicit-date watch is over */
   const round = async () => {
     const dates = date !== null ? [date] : openDates(clock.now(), config);
     for (const day of dates) {
       const slot = bookingSlot(day, config);
-      if (slot.start <= clock.now()) return true;
-      if (slot.opensAt > clock.now()) continue;
+      // The clock moves during the awaits below, so a day listed as open can start under us.
+      if (slot.start <= clock.now()) {
+        if (date !== null) return true;
+        continue;
+      }
+      if (slot.opensAt > clock.now() || reported.has(day)) continue;
       const existing = await existingParking({ gateway }, { config, userId, slot });
       if (existing) {
+        if (unconfirmed.delete(day)) {
+          if (await record(day, existing.room.name)) return true;
+          continue;
+        }
         if (date === null) continue;
         logger.info(`Already holding parking ${existing.room.name} on ${day}`);
         return true;
@@ -29,12 +49,12 @@ export async function watchCancellations({ gateway, clock, logger, notifier }, i
       const free = candidates.filter((c) => c.free).map((c) => c.name);
       logger.info(`${day}: ${free.length} free${free.length > 0 ? ` (${free.join(', ')})` : ''}`);
       const outcome = await attemptBooking({ gateway, logger }, { config, userId, slot, candidates, dryRun });
-      if (!outcome.booked) continue;
-      booked.push(`${day} ${outcome.room}`);
-      if (!dryRun) {
-        await notifier.notify('Parking space booked', `${outcome.room} on ${day} ${config.start}-${config.end}`);
+      if (outcome.booked) {
+        unconfirmed.delete(day);
+        if (await record(day, outcome.room)) return true;
+      } else if (outcome.unknownOutcome || outcome.networkError) {
+        unconfirmed.add(day);
       }
-      if (date !== null) return true;
     }
     return false;
   };
@@ -51,7 +71,11 @@ export async function watchCancellations({ gateway, clock, logger, notifier }, i
     }
   } catch (error) {
     if (error instanceof SessionExpiredError) {
-      await notifier.notify('Session expired', 'Run garaje --login and start the watch again');
+      try {
+        await notifier.notify('Session expired', 'Run garaje --login and start the watch again');
+      } catch (notifyError) {
+        logger.info(`Could not send the session-expired notification: ${notifyError}`);
+      }
     }
     throw error;
   }

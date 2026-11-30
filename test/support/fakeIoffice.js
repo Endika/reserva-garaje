@@ -13,6 +13,8 @@ const TYPE_NAMES = new Map([
  *   clock: {now(): number},
  *   leadMinutes: number,
  *   serverOffsetMs?: number,
+ *   unfilteredReservations?: boolean,
+ *   onRoomsCall?: () => void,
  * }} options
  */
 export function createFakeIoffice({
@@ -22,6 +24,8 @@ export function createFakeIoffice({
   clock,
   leadMinutes,
   serverOffsetMs = 0,
+  unfilteredReservations = false,
+  onRoomsCall = () => {},
 }) {
   /** @type {{id:number,userId:number,roomId:number,centerId:number,start:number,end:number,checkedIn:boolean}[]} */
   const stored = [];
@@ -31,17 +35,23 @@ export function createFakeIoffice({
   /** @type {Map<number, number>} */
   const reserveCalls = new Map();
   let shapesCalls = 0;
-  let reservationsFailures = 0;
-  /** @type {{remaining:number, make:()=>Error}|null} */
+  /** @type {{remaining:number, skip:number, make:()=>Error, only:string|null}|null} */
   let callFailure = null;
+  let roomsCalls = 0;
   /** @type {{from:number,to:number}[]} */
   const reservationQueries = [];
   /** @type {number[]} */
   const checkInCalls = [];
   let checkInRefusedUntil = 0;
+  /** @type {number[]|null} */
+  let checkInRefusedIds = null;
 
-  const failIfScheduled = () => {
-    if (callFailure && callFailure.remaining > 0) {
+  const failIfScheduled = (/** @type {string} */ method) => {
+    if (callFailure && callFailure.remaining > 0 && (callFailure.only === null || callFailure.only === method)) {
+      if (callFailure.skip > 0) {
+        callFailure.skip--;
+        return;
+      }
       callFailure.remaining--;
       throw callFailure.make();
     }
@@ -55,7 +65,9 @@ export function createFakeIoffice({
     currentUser: async () => user,
     serverOffsetMs: async () => serverOffsetMs,
     rooms: async (floorIds) => {
-      failIfScheduled();
+      roomsCalls++;
+      onRoomsCall();
+      failIfScheduled('rooms');
       return rooms
         .filter((r) => floorIds.includes(r.floorId))
         .map((r) => ({
@@ -65,17 +77,14 @@ export function createFakeIoffice({
     },
     shapes: async () => {
       shapesCalls++;
+      failIfScheduled('shapes');
       return shapes;
     },
     reservations: async (userId, fromMs, toMs) => {
-      failIfScheduled();
       reservationQueries.push({ from: fromMs, to: toMs });
-      if (reservationsFailures > 0) {
-        reservationsFailures--;
-        throw new NetworkError('connection reset');
-      }
+      failIfScheduled('reservations');
       return stored
-        .filter((s) => s.userId === userId && s.start < toMs && s.end > fromMs)
+        .filter((s) => s.userId === userId && (unfilteredReservations || (s.start < toMs && s.end > fromMs)))
         .map((s) => {
           const room = rooms.find((r) => r.id === s.roomId);
           if (!room) throw new Error(`Unknown room ${s.roomId}`);
@@ -95,6 +104,7 @@ export function createFakeIoffice({
     },
     reserve: async ({ userId, roomId, centerId, slot }) => {
       reserveCalls.set(roomId, (reserveCalls.get(roomId) ?? 0) + 1);
+      failIfScheduled('reserve');
       const failure = networkFailure;
       networkFailure = null;
       if (failure && !failure.stored) throw new NetworkError('connection reset');
@@ -109,9 +119,9 @@ export function createFakeIoffice({
       return { ok: true };
     },
     checkIn: async (reservationId) => {
-      failIfScheduled();
       checkInCalls.push(reservationId);
-      if (clock.now() < checkInRefusedUntil) return { ok: false, code: 'reservations.error.Too_Early' };
+      failIfScheduled('checkIn');
+      if (clock.now() < checkInRefusedUntil && (checkInRefusedIds === null || checkInRefusedIds.includes(reservationId))) return { ok: false, code: 'reservations.error.Too_Early' };
       const found = stored.find((s) => s.id === reservationId);
       if (!found) return { ok: false, code: 'reservations.error.Not_Found' };
       found.checkedIn = true;
@@ -124,19 +134,18 @@ export function createFakeIoffice({
     stored,
     reserveCalls,
     shapesCalls: () => shapesCalls,
-    failNextReservationsWithNetworkError: (/** @type {number} */ n) => {
-      reservationsFailures = n;
-    },
+    roomsCalls: () => roomsCalls,
     failNextReserveWithNetworkError: (/** @type {{stored:boolean}} */ options) => {
       networkFailure = options;
     },
     reservationQueries,
     checkInCalls,
-    refuseCheckInUntil: (/** @type {number} */ ms) => {
+    refuseCheckInUntil: (/** @type {number} */ ms, /** @type {number[]|null} */ ids = null) => {
       checkInRefusedUntil = ms;
+      checkInRefusedIds = ids;
     },
-    failNextCalls: (/** @type {number} */ n, /** @type {()=>Error} */ make) => {
-      callFailure = { remaining: n, make };
+    failNextCalls: (/** @type {number} */ n, /** @type {()=>Error} */ make, /** @type {string|null} */ only = null, /** @type {number} */ skip = 0) => {
+      callFailure = { remaining: n, skip, make, only };
     },
     freeRoom: (/** @type {number} */ roomId, /** @type {{start:number,end:number}} */ slot) => {
       for (let i = stored.length - 1; i >= 0; i--) {

@@ -1,7 +1,7 @@
 import { ymd, zonedMs } from '../domain/time.js';
 import { NetworkError } from './errors.js';
 
-const DAY_MS = 86400000;
+const HOUR_MS = 3600000;
 const RETRY_MS = 60000;
 
 /**
@@ -11,7 +11,8 @@ const RETRY_MS = 60000;
  */
 export async function checkIn({ gateway, clock, logger, notifier }, { config, userId, maxMinutes }) {
   const from = zonedMs(ymd(clock.now(), config.timeZone), '00:00', config.timeZone);
-  const to = from + DAY_MS;
+  // 36 h lands inside the next local day even on 23 h and 25 h days.
+  const to = zonedMs(ymd(from + 36 * HOUR_MS, config.timeZone), '00:00', config.timeZone);
   const today = (await gateway.reservations(userId, from, to)).filter((r) => r.start < to && r.end > from);
   if (today.length === 0) {
     logger.info('No reservations today');
@@ -45,7 +46,10 @@ export async function checkIn({ gateway, clock, logger, notifier }, { config, us
       stillPending.push(reservation);
     }
     pending = stillPending;
-    if (pending.length > 0) await clock.sleep(RETRY_MS);
+    if (pending.length > 0) {
+      if (clock.now() + RETRY_MS >= limit) break;
+      await clock.sleep(RETRY_MS);
+    }
   }
 
   const pendingNames = pending.map((r) => r.room.name);
