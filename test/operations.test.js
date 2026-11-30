@@ -23,13 +23,19 @@ const room = (/** @type {number} */ id) => ({
   description: '',
 });
 
-/** @param {{rooms?: any[], startMs: number, onSleep?: (n:number)=>void}} options */
-function setup({ rooms = [room(1), room(2)], startMs, onSleep }) {
+/**
+ * @param {{
+ *   rooms?: any[], startMs: number, onSleep?: (n:number)=>void, onRoomsCall?: () => void,
+ *   unfilteredReservations?: boolean, notifier?: import('../src/application/ports.js').Notifier,
+ * }} options
+ */
+function setup({ rooms = [room(1), room(2)], startMs, onSleep, onRoomsCall, unfilteredReservations, notifier: custom }) {
   const clock = createFakeClock(startMs, onSleep);
-  const office = createFakeIoffice({ rooms, clock, leadMinutes: config.parking.leadMinutes });
-  const notifier = createRecordingNotifier();
+  const office = createFakeIoffice({ rooms, clock, leadMinutes: config.parking.leadMinutes, onRoomsCall, unfilteredReservations });
+  const recorder = createRecordingNotifier();
+  const notifier = custom ?? recorder;
   const logger = createMemoryLogger();
-  return { clock, office, notifier, logger, deps: { gateway: office.gateway, clock, logger, notifier } };
+  return { clock, office, notifier: recorder, logger, deps: { gateway: office.gateway, clock, logger, notifier } };
 }
 
 const reserve = (/** @type {ReturnType<typeof setup>} */ s, /** @type {number} */ id, /** @type {number} */ roomId, /** @type {{start:number,end:number}} */ slot, checkedIn = false) =>
@@ -38,30 +44,17 @@ const reserve = (/** @type {ReturnType<typeof setup>} */ s, /** @type {number} *
 describe('showStatus', () => {
   const slot = bookingSlot(DATE, config);
 
-  it('lists the candidates with their free flag', async () => {
-    const s = setup({ startMs: slot.opensAt });
-    s.office.takeRoom(1, slot);
+  it.each([
+    { taken: [1], rooms: [1, 2], flags: [['P1', false], ['P2', true]], log: '2 candidates, free: P2' },
+    { taken: [2], rooms: [1, 2, 3], flags: [['P1', true], ['P2', false], ['P3', true]], log: '3 candidates, free: P1, P3' },
+    { taken: [1], rooms: [1], flags: [['P1', false]], log: '1 candidates, free: none' },
+  ])('lists candidates with free flags and logs them ($log)', async ({ taken, rooms, flags, log }) => {
+    const s = setup({ rooms: rooms.map(room), startMs: slot.opensAt });
+    for (const id of taken) s.office.takeRoom(id, slot);
     const result = await showStatus(s.deps, { config, userId: USER, date: DATE });
     expect(result.already).toBeNull();
-    expect(result.candidates.map((c) => [c.name, c.free])).toEqual([
-      ['P1', false],
-      ['P2', true],
-    ]);
-    expect(s.logger.lines).toEqual([`${DATE}: 2 candidates, free: P2`]);
-  });
-
-  it('lists every free candidate in the log', async () => {
-    const s = setup({ rooms: [room(1), room(2), room(3)], startMs: slot.opensAt });
-    s.office.takeRoom(2, slot);
-    await showStatus(s.deps, { config, userId: USER, date: DATE });
-    expect(s.logger.lines).toEqual([`${DATE}: 3 candidates, free: P1, P3`]);
-  });
-
-  it('logs none when nothing is free', async () => {
-    const s = setup({ rooms: [room(1)], startMs: slot.opensAt });
-    s.office.takeRoom(1, slot);
-    await showStatus(s.deps, { config, userId: USER, date: DATE });
-    expect(s.logger.lines).toEqual([`${DATE}: 1 candidates, free: none`]);
+    expect(result.candidates.map((c) => [c.name, c.free])).toEqual(flags);
+    expect(s.logger.lines).toEqual([`${DATE}: ${log}`]);
   });
 
   it('returns the held room without loading candidates', async () => {
@@ -70,57 +63,67 @@ describe('showStatus', () => {
     const result = await showStatus(s.deps, { config, userId: USER, date: DATE });
     expect(result).toEqual({ already: 'P2', candidates: [] });
     expect(s.logger.lines).toEqual([`Already holding parking P2 on ${DATE}`]);
-    expect(s.office.shapesCalls()).toBe(0);
+    expect(s.office.roomsCalls()).toBe(0);
   });
 });
 
 describe('checkIn', () => {
   const slot = bookingSlot(DATE, config);
   const startMs = slot.start + 5 * 60000;
+  const input = (maxMinutes = 2) => ({ config, userId: USER, maxMinutes });
 
   it('checks in only the pending reservation of the day', async () => {
     const s = setup({ startMs });
     reserve(s, 1, 1, slot, true);
     reserve(s, 2, 2, slot);
     reserve(s, 3, 1, bookingSlot('2026-12-03', config));
-    const result = await checkIn(s.deps, { config, userId: USER, maxMinutes: 2 });
+    const result = await checkIn(s.deps, input());
     expect(result).toEqual({ done: ['P2'], pending: [] });
     expect(s.office.checkInCalls).toEqual([2]);
     expect(s.notifier.sent).toEqual([{ title: 'Check-in done', message: 'P2' }]);
     expect(s.logger.lines).toEqual(['P1 already checked in', 'Checked in P2']);
   });
 
-  it('drops reservations outside the local day even if the gateway returns them', async () => {
-    const s = setup({ startMs });
-    const midnight = zonedMs(DATE, '00:00', config.timeZone);
-    reserve(s, 1, 1, { start: midnight - 3600000, end: midnight });
-    reserve(s, 2, 2, { start: midnight + DAY_MS, end: midnight + DAY_MS + 3600000 });
-    reserve(s, 3, 1, slot);
-    const original = s.office.gateway.reservations;
-    s.office.gateway.reservations = (userId) => original(userId, 0, Number.MAX_SAFE_INTEGER);
-    const result = await checkIn(s.deps, { config, userId: USER, maxMinutes: 2 });
-    expect(result).toEqual({ done: ['P1'], pending: [] });
-    expect(s.office.checkInCalls).toEqual([3]);
-  });
-
   it('joins several checked-in rooms in the notification', async () => {
     const s = setup({ startMs });
     reserve(s, 1, 1, slot);
     reserve(s, 2, 2, slot);
-    await checkIn(s.deps, { config, userId: USER, maxMinutes: 2 });
+    await checkIn(s.deps, input());
     expect(s.notifier.sent).toEqual([{ title: 'Check-in done', message: 'P1, P2' }]);
+  });
+
+  it('drops reservations outside the local day even if the gateway returns them', async () => {
+    const s = setup({ startMs, unfilteredReservations: true });
+    const midnight = zonedMs(DATE, '00:00', config.timeZone);
+    reserve(s, 1, 1, { start: midnight - 3600000, end: midnight });
+    reserve(s, 2, 2, { start: midnight + DAY_MS, end: midnight + DAY_MS + 3600000 });
+    reserve(s, 3, 1, slot);
+    const result = await checkIn(s.deps, input());
+    expect(result).toEqual({ done: ['P1'], pending: [] });
+    expect(s.office.checkInCalls).toEqual([3]);
+  });
+
+  it.each([
+    { name: '25-hour day finds a late-evening reservation', day: '2026-10-25', slot: ['23:10', '23:50'], found: true },
+    { name: '23-hour day leaves out the next day just after midnight', day: '2027-03-28', slot: ['00:10', '00:50'], found: false, next: true },
+  ])('uses the real local day length on a DST change: $name', async ({ day, slot: [from, to], found, next }) => {
+    const target = next ? '2027-03-29' : day;
+    const s = setup({ startMs: zonedMs(day, '12:00', config.timeZone) });
+    reserve(s, 1, 1, { start: zonedMs(target, /** @type {string} */ (from), config.timeZone), end: zonedMs(target, /** @type {string} */ (to), config.timeZone) });
+    const result = await checkIn(s.deps, input());
+    expect(result.done).toEqual(found ? ['P1'] : []);
   });
 
   it('queries the whole local day', async () => {
     const s = setup({ startMs });
-    await checkIn(s.deps, { config, userId: USER, maxMinutes: 2 });
+    await checkIn(s.deps, input());
     const from = zonedMs(DATE, '00:00', config.timeZone);
     expect(s.office.reservationQueries).toEqual([{ from, to: from + DAY_MS }]);
   });
 
   it('says so and stays silent when there is nothing today', async () => {
     const s = setup({ startMs });
-    const result = await checkIn(s.deps, { config, userId: USER, maxMinutes: 2 });
+    const result = await checkIn(s.deps, input());
     expect(result).toEqual({ done: [], pending: [] });
     expect(s.logger.lines).toEqual(['No reservations today']);
     expect(s.notifier.sent).toEqual([]);
@@ -130,38 +133,45 @@ describe('checkIn', () => {
     const s = setup({ startMs });
     reserve(s, 1, 1, slot);
     s.office.refuseCheckInUntil(startMs + 180000);
-    const result = await checkIn(s.deps, { config, userId: USER, maxMinutes: 10 });
+    const result = await checkIn(s.deps, input(10));
     expect(result).toEqual({ done: ['P1'], pending: [] });
     expect(s.office.checkInCalls).toEqual([1, 1, 1, 1]);
+    expect(s.clock.now()).toBe(startMs + 180000);
     expect(s.logger.lines).toEqual([
       'Check-in of P1 refused: reservations.error.Too_Early',
       'Check-in of P1 refused: reservations.error.Too_Early',
       'Check-in of P1 refused: reservations.error.Too_Early',
       'Checked in P1',
     ]);
-    expect(s.clock.now()).toBe(startMs + 180000);
     expect(s.notifier.sent).toEqual([{ title: 'Check-in done', message: 'P1' }]);
   });
 
-  it('gives up after maxMinutes and reports both outcomes', async () => {
+  it('gives up at maxMinutes without a wasted last wait', async () => {
     const s = setup({ startMs });
     reserve(s, 1, 1, slot);
     reserve(s, 2, 2, slot);
     s.office.refuseCheckInUntil(startMs + 3600000);
-    const result = await checkIn(s.deps, { config, userId: USER, maxMinutes: 2 });
+    const result = await checkIn(s.deps, input());
     expect(result).toEqual({ done: [], pending: ['P1', 'P2'] });
     expect(s.office.checkInCalls).toEqual([1, 2, 1, 2]);
-    expect(s.clock.now()).toBe(startMs + 120000);
+    expect(s.clock.now()).toBe(startMs + 60000);
     expect(s.notifier.sent).toEqual([{ title: 'Check-in failed', message: 'P1, P2' }]);
+  });
+
+  it('makes no attempt when maxMinutes is zero', async () => {
+    const s = setup({ startMs });
+    reserve(s, 1, 1, slot);
+    const result = await checkIn(s.deps, input(0));
+    expect(result).toEqual({ done: [], pending: ['P1'] });
+    expect(s.office.checkInCalls).toEqual([]);
   });
 
   it('notifies failure then success when only one reservation gets through', async () => {
     const s = setup({ startMs });
     reserve(s, 1, 1, slot);
     reserve(s, 2, 2, slot);
-    const original = s.office.gateway.checkIn;
-    s.office.gateway.checkIn = async (id) => (id === 1 ? { ok: false, code: 'nope' } : original(id));
-    const result = await checkIn(s.deps, { config, userId: USER, maxMinutes: 1 });
+    s.office.refuseCheckInUntil(startMs + 3600000, [1]);
+    const result = await checkIn(s.deps, input(1));
     expect(result).toEqual({ done: ['P2'], pending: ['P1'] });
     expect(s.notifier.sent).toEqual([
       { title: 'Check-in failed', message: 'P1' },
@@ -172,13 +182,8 @@ describe('checkIn', () => {
   it('keeps going after a network error', async () => {
     const s = setup({ startMs });
     reserve(s, 1, 1, slot);
-    let calls = 0;
-    const original = s.office.gateway.checkIn;
-    s.office.gateway.checkIn = async (id) => {
-      if (calls++ === 0) throw new NetworkError('reset');
-      return original(id);
-    };
-    const result = await checkIn(s.deps, { config, userId: USER, maxMinutes: 5 });
+    s.office.failNextCalls(1, () => new NetworkError('reset'), 'checkIn');
+    const result = await checkIn(s.deps, input(5));
     expect(result).toEqual({ done: ['P1'], pending: [] });
     expect(s.clock.now()).toBe(startMs + 60000);
     expect(s.logger.lines).toEqual(['Network error checking in P1', 'Checked in P1']);
@@ -187,10 +192,8 @@ describe('checkIn', () => {
   it('does not swallow other errors', async () => {
     const s = setup({ startMs });
     reserve(s, 1, 1, slot);
-    s.office.gateway.checkIn = async () => {
-      throw new SessionExpiredError('expired');
-    };
-    await expect(checkIn(s.deps, { config, userId: USER, maxMinutes: 5 })).rejects.toBeInstanceOf(SessionExpiredError);
+    s.office.failNextCalls(1, () => new SessionExpiredError('expired'), 'checkIn');
+    await expect(checkIn(s.deps, input(5))).rejects.toBeInstanceOf(SessionExpiredError);
   });
 });
 
@@ -198,6 +201,7 @@ describe('watchCancellations', () => {
   const slot = bookingSlot(DATE, config);
   const otherSlot = bookingSlot(OTHER_DATE, config);
   const base = { config, userId: USER, everySeconds: 30, dryRun: false, stopAt: null };
+  const bothOpen = zonedMs('2026-12-01', '09:00', config.timeZone);
 
   it('books a freed room in round 3 of a single-day watch, querying only that day', async () => {
     const s = setup({
@@ -224,9 +228,8 @@ describe('watchCancellations', () => {
   });
 
   it('books each open day without an explicit date', async () => {
-    const startMs = zonedMs('2026-12-01', '09:00', config.timeZone);
-    const s = setup({ startMs });
-    const result = await watchCancellations(s.deps, { ...base, date: null, stopAt: startMs + 1000 });
+    const s = setup({ startMs: bothOpen });
+    const result = await watchCancellations(s.deps, { ...base, date: null, stopAt: bothOpen + 1000 });
     expect(result).toEqual({ booked: [`${DATE} P1`, `${OTHER_DATE} P1`] });
     expect(s.office.stored.map((r) => r.start)).toEqual([slot.start, otherSlot.start]);
     expect(s.notifier.sent.map((n) => n.message)).toEqual([
@@ -235,45 +238,48 @@ describe('watchCancellations', () => {
     ]);
   });
 
+  it('keeps watching when a listed day starts under the round', async () => {
+    let jumped = false;
+    const s = setup({
+      startMs: bothOpen,
+      onRoomsCall: () => {
+        if (jumped) return;
+        jumped = true;
+        s.clock.advance(otherSlot.start + 300000 - s.clock.now());
+      },
+    });
+    const result = await watchCancellations(s.deps, { ...base, date: null, stopAt: otherSlot.start + 3600000 });
+    expect(result.booked).toEqual([`${DATE} P1`, '2026-12-09 P1']);
+  });
+
   it('skips a day already held and keeps watching until stopAt', async () => {
-    const startMs = zonedMs('2026-12-01', '09:00', config.timeZone);
-    const s = setup({ startMs });
+    const s = setup({ startMs: bothOpen });
     reserve(s, 1, 2, slot);
-    const result = await watchCancellations(s.deps, { ...base, date: null, stopAt: startMs + 90000 });
+    const result = await watchCancellations(s.deps, { ...base, date: null, stopAt: bothOpen + 90000 });
     expect(result).toEqual({ booked: [`${OTHER_DATE} P1`] });
     expect(s.office.stored).toHaveLength(2);
-    expect(s.clock.now()).toBe(startMs + 90000);
+    expect(s.clock.now()).toBe(bothOpen + 90000);
     expect(s.office.reserveCalls.get(1)).toBe(1);
   });
 
   it('does not stop before stopAt and does not start after it', async () => {
-    const startMs = zonedMs('2026-12-01', '09:00', config.timeZone);
-    const s = setup({ rooms: [], startMs });
-    await watchCancellations(s.deps, { ...base, date: null, stopAt: startMs + 75000 });
-    expect(s.clock.now()).toBe(startMs + 90000);
-    const late = setup({ startMs });
-    const result = await watchCancellations(late.deps, { ...base, date: null, stopAt: startMs });
+    const s = setup({ rooms: [], startMs: bothOpen });
+    await watchCancellations(s.deps, { ...base, date: null, stopAt: bothOpen + 75000 });
+    expect(s.clock.now()).toBe(bothOpen + 90000);
+    const late = setup({ startMs: bothOpen });
+    const result = await watchCancellations(late.deps, { ...base, date: null, stopAt: bothOpen });
     expect(result).toEqual({ booked: [] });
     expect(late.office.reservationQueries).toEqual([]);
   });
 
   it('ends a single-day watch when the slot starts with nothing booked', async () => {
-    const s = setup({
-      rooms: [room(1)],
-      startMs: slot.start - 45000,
-    });
+    const s = setup({ rooms: [room(1)], startMs: slot.start - 45000 });
     s.office.takeRoom(1, slot);
     const result = await watchCancellations(s.deps, { ...base, date: DATE });
     expect(result).toEqual({ booked: [] });
     expect(s.clock.now()).toBe(slot.start + 15000);
     expect(s.office.reserveCalls.size).toBe(0);
     expect(s.notifier.sent).toEqual([]);
-  });
-
-  it('lists several free rooms in the watch log', async () => {
-    const s = setup({ startMs: slot.opensAt, rooms: [room(1), room(2)] });
-    await watchCancellations(s.deps, { ...base, date: DATE, dryRun: true });
-    expect(s.logger.lines[0]).toBe(`${DATE}: 2 free (P1, P2)`);
   });
 
   it('ends a single-day watch at the exact start instant', async () => {
@@ -309,12 +315,20 @@ describe('watchCancellations', () => {
     expect(s.office.reserveCalls.size).toBe(0);
   });
 
-  it('counts a dry-run booking without reserving or notifying', async () => {
+  it('counts a dry-run booking without reserving or notifying, and lists the free rooms', async () => {
     const s = setup({ startMs: slot.opensAt + 1000 });
     const result = await watchCancellations(s.deps, { ...base, date: DATE, dryRun: true });
     expect(result).toEqual({ booked: [`${DATE} P1`] });
+    expect(s.logger.lines[0]).toBe(`${DATE}: 2 free (P1, P2)`);
     expect(s.office.stored).toEqual([]);
     expect(s.notifier.sent).toEqual([]);
+  });
+
+  it('reports each day once in a multi-round dry run', async () => {
+    const s = setup({ startMs: bothOpen });
+    const result = await watchCancellations(s.deps, { ...base, date: null, dryRun: true, stopAt: bothOpen + 90000 });
+    expect(result).toEqual({ booked: [`${DATE} P1`, `${OTHER_DATE} P1`] });
+    expect(s.office.reserveCalls.size).toBe(0);
   });
 
   it('abandons the round on a network error and keeps watching', async () => {
@@ -324,6 +338,62 @@ describe('watchCancellations', () => {
     expect(result).toEqual({ booked: [`${DATE} P1`] });
     expect(s.logger.lines).toContain('Network error; retrying next round: reset');
     expect(s.clock.now()).toBe(slot.opensAt + 1000 + 30000);
+  });
+
+  it.each([
+    { name: 'explicit date', date: DATE, stopAt: null },
+    { name: 'no date', date: null, stopAt: slot.opensAt + 40000 },
+  ])('announces a booking confirmed one round late ($name)', async ({ date, stopAt }) => {
+    const startMs = date === null ? bothOpen : slot.opensAt + 1000;
+    const s = setup({ startMs, rooms: [room(1)] });
+    s.office.failNextReserveWithNetworkError({ stored: true });
+    // Let the day's pre-check through, then fail the verification that follows the reserve.
+    s.office.failNextCalls(1, () => new NetworkError('reset'), 'reservations', 1);
+    const result = await watchCancellations(s.deps, { ...base, date, stopAt: stopAt === null ? null : startMs + 40000 });
+    expect([...result.booked].sort()).toEqual(date === null ? [`${DATE} P1`, `${OTHER_DATE} P1`] : [`${DATE} P1`]);
+    if (date !== null) expect(s.clock.now()).toBe(startMs + 30000);
+    expect(s.office.stored.filter((r) => r.start === slot.start)).toHaveLength(1);
+    expect(s.notifier.sent.filter((n) => n.title === 'Parking space booked' && n.message.startsWith(`P1 on ${DATE}`))).toHaveLength(1);
+  });
+
+  it('announces a late-appearing booking after a network error that looked like a failure', async () => {
+    const s = setup({
+      rooms: [room(1)],
+      startMs: slot.opensAt + 1000,
+      onSleep: (n) => {
+        if (n === 1) reserve(s, 1, 1, slot);
+      },
+    });
+    s.office.failNextReserveWithNetworkError({ stored: false });
+    const result = await watchCancellations(s.deps, { ...base, date: DATE });
+    expect(result).toEqual({ booked: [`${DATE} P1`] });
+    expect(s.notifier.sent).toHaveLength(1);
+  });
+
+  it('does not announce a reservation made elsewhere after a plain failed round', async () => {
+    const s = setup({
+      rooms: [room(1)],
+      startMs: bothOpen,
+      onSleep: (n) => {
+        if (n === 1) reserve(s, 1, 1, slot);
+      },
+    });
+    s.office.takeRoom(1, slot);
+    s.office.takeRoom(1, otherSlot);
+    const result = await watchCancellations(s.deps, { ...base, date: null, stopAt: bothOpen + 60000 });
+    expect(result).toEqual({ booked: [] });
+    expect(s.notifier.sent).toEqual([]);
+  });
+
+  it('announces a booking once when an unknown outcome is settled by a normal booking', async () => {
+    const s = setup({ rooms: [room(1)], startMs: slot.opensAt + 1000 });
+    s.office.takeRoom(1, bookingSlot('2026-11-30', config));
+    s.office.failNextReserveWithNetworkError({ stored: false });
+    // Pre-checks of both open days pass; the verification after the failed reserve does not.
+    s.office.failNextCalls(1, () => new NetworkError('reset'), 'reservations', 2);
+    const result = await watchCancellations(s.deps, { ...base, date: null, stopAt: slot.opensAt + 1000 + 120000 });
+    expect(result.booked).toEqual([`${DATE} P1`]);
+    expect(s.notifier.sent).toHaveLength(1);
   });
 
   it('notifies once and rethrows when the session expires in round 2', async () => {
@@ -341,6 +411,20 @@ describe('watchCancellations', () => {
       { title: 'Session expired', message: 'Run garaje --login and start the watch again' },
     ]);
     expect(s.clock.now()).toBe(startMs + 30000);
+  });
+
+  it('rethrows the session error even when the notification fails', async () => {
+    const s = setup({
+      startMs: slot.opensAt + 1000,
+      notifier: {
+        notify: async () => {
+          throw new Error('no notification daemon');
+        },
+      },
+    });
+    s.office.failNextCalls(1, () => new SessionExpiredError('expired'));
+    await expect(watchCancellations(s.deps, { ...base, date: DATE })).rejects.toBeInstanceOf(SessionExpiredError);
+    expect(s.logger.lines.at(-1)).toBe('Could not send the session-expired notification: Error: no notification daemon');
   });
 
   it('does not report other errors as an expired session', async () => {
