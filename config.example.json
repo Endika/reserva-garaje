@@ -1,0 +1,22 @@
+{
+  "baseUrl": "https://acme.iofficeconnect.com",
+  "login": { "mode": "manual", "email": null },
+  "tls": { "extraCaFile": null, "spkiAllowlist": [] },
+  "timeZone": "Europe/Madrid",
+  "weekdays": [1, 3],
+  "start": "08:45",
+  "end": "16:00",
+  "parking": {
+    "centerId": 20,
+    "roomTypeId": 30,
+    "floorIds": [42, 43, 41],
+    "leadMinutes": 8640,
+    "sizeLabels": ["Large", "Medium"],
+    "skipIfDescription": true,
+    "minLengthM": 4.85,
+    "minWidthM": 2.2
+  },
+  "desk": { "roomId": 99, "name": "Desk 12" },
+  "notify": "auto",
+  "retryWindowSeconds": 90
+}
