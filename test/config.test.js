@@ -112,6 +112,15 @@ describe('invalid values', () => {
     ['weekday -1', { ...minimal(), weekdays: [-1] }, 'weekdays: must be a non-empty array of integers 0-6 (0 = Sunday)'],
     ['fractional weekday', { ...minimal(), weekdays: [1.5] }, 'weekdays: must be a non-empty array of integers 0-6 (0 = Sunday)'],
     ['weekdays not an array', { ...minimal(), weekdays: 1 }, 'weekdays: must be a non-empty array of integers 0-6 (0 = Sunday)'],
+    ['credentials in baseUrl', { ...minimal(), baseUrl: 'https://u:p@acme.iofficeconnect.com' }, 'baseUrl: must be an https URL'],
+    ['username only in baseUrl', { ...minimal(), baseUrl: 'https://u@acme.iofficeconnect.com' }, 'baseUrl: must be an https URL'],
+    ['query in baseUrl', { ...minimal(), baseUrl: 'https://acme.iofficeconnect.com/?q=1' }, 'baseUrl: must be an https URL'],
+    ['fragment in baseUrl', { ...minimal(), baseUrl: 'https://acme.iofficeconnect.com/#f' }, 'baseUrl: must be an https URL'],
+    ['infinite minLengthM', withParking({ minLengthM: Infinity }), 'parking.minLengthM: must be null or a positive number'],
+    ['non-string start', { ...minimal(), start: ['08:45'] }, 'start: must be HH:MM'],
+    ['non-string end', { ...minimal(), end: ['16:00'] }, 'end: must be HH:MM'],
+    ['trailing characters in end', { ...minimal(), end: '16:000' }, 'end: must be HH:MM'],
+    ['leading characters in start', { ...minimal(), start: 'x08:45' }, 'start: must be HH:MM'],
     ['start 24:00', { ...minimal(), start: '24:00' }, 'start: must be HH:MM'],
     ['start minutes 60', { ...minimal(), start: '08:60' }, 'start: must be HH:MM'],
     ['start without padding', { ...minimal(), start: '8:45' }, 'start: must be HH:MM'],
@@ -141,13 +150,9 @@ describe('invalid values', () => {
 });
 
 test.each([
-  ['non-string start', { start: ['08:45'] }, ['start: must be HH:MM']],
-  ['non-string end', { end: ['16:00'] }, ['end: must be HH:MM']],
   ['invalid start with valid end', { start: '25:00' }, ['start: must be HH:MM']],
   ['valid start with invalid end', { end: '99:00' }, ['end: must be HH:MM']],
-  ['trailing characters in end', { end: '16:000' }, ['end: must be HH:MM']],
-  ['leading characters in start', { start: 'x08:45' }, ['start: must be HH:MM']],
-])('time fields report exactly one problem: %s', (_name, patch, expected) => {
+])('a bad time field is the only problem: %s', (_name, patch, expected) => {
   expect(problemsOf({ ...minimal(), ...patch })).toEqual(expected);
 });
 
@@ -155,8 +160,15 @@ test('only invalid weekdays among valid ones are rejected', () => {
   expect(problemsOf({ ...minimal(), weekdays: [1, 9] })).toHaveLength(1);
 });
 
-test('several trailing slashes are dropped from baseUrl', () => {
-  expect(parseConfig({ ...minimal(), baseUrl: 'https://acme.iofficeconnect.com//' }).baseUrl).toBe('https://acme.iofficeconnect.com');
+test.each([
+  ['several trailing slashes', 'https://acme.iofficeconnect.com//'],
+  ['surrounding whitespace', '  https://acme.iofficeconnect.com/  '],
+])('baseUrl is normalised: %s', (_name, baseUrl) => {
+  expect(parseConfig({ ...minimal(), baseUrl }).baseUrl).toBe('https://acme.iofficeconnect.com');
+});
+
+test('baseUrl keeps a path prefix', () => {
+  expect(parseConfig({ ...minimal(), baseUrl: 'https://acme.test/app/' }).baseUrl).toBe('https://acme.test/app');
 });
 
 test.each([

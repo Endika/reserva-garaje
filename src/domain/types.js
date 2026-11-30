@@ -4,7 +4,7 @@
 /** @typedef {{widthM:number,lengthM:number}} Footprint */
 /** @typedef {{id:number,name:string,priority:number,free:boolean,footprint:Footprint|null}} Candidate */
 /** @typedef {{id:number,start:number,end:number,checkedIn:boolean,room:{id:number,name:string,typeId:number,typeName:string}}} Reservation */
-/** @typedef {{type:string,valueMinutes:number,roomTypeId?:number,roomId?:number}} LeadRule */
+/** @typedef {{type:string,valueMinutes:number,roomTypeId?:number,roomId?:number,neighborhoodId?:number}} LeadRule */
 /** @typedef {{mode:'manual'|'okta-push',email:string|null}} LoginConfig */
 /** @typedef {{extraCaFile:string|null,spkiAllowlist:string[]}} TlsConfig */
 /** @typedef {{centerId:number,roomTypeId:number,floorIds:number[],leadMinutes:number,sizeLabels:string[],skipIfDescription:boolean,minLengthM:number|null,minWidthM:number|null}} ParkingConfig */
