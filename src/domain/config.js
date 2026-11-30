@@ -21,8 +21,11 @@ export class ConfigError extends Error {
   }
 }
 
-const SPKI_HASH = /^[A-Za-z0-9+/]{43}=$/;
-const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const SPKI_HASH = /^[A-Za-z0-9+/]{43}=$/;
+export const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** @param {string} start 'HH:MM' @param {string} end 'HH:MM' */
+export const startsBeforeEnd = (start, end) => start < end;
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -140,7 +143,7 @@ export function parseConfig(raw) {
   const endOk = typeof end === 'string' && HHMM.test(end);
   if (!startOk) fail('start', 'must be HH:MM');
   if (!endOk) fail('end', 'must be HH:MM');
-  if (startOk && endOk && start >= end) fail('start', 'must be earlier than end');
+  if (startOk && endOk && !startsBeforeEnd(start, end)) fail('start', 'must be earlier than end');
 
   const parking = section(raw.parking, 'parking', fail);
   if (!isPositiveInt(parking.centerId)) fail('parking.centerId', 'must be a positive integer');
