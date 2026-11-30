@@ -1,0 +1,5 @@
+#!/usr/bin/env node
+import { fileURLToPath } from 'node:url';
+import { main } from '../src/cli/main.js';
+
+process.exitCode = await main(process.argv.slice(2), process.env, { entry: fileURLToPath(import.meta.url) });
