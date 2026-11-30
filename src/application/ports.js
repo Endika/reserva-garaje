@@ -17,6 +17,17 @@
  * }} ReservationGateway
  */
 
+/**
+ * @typedef {{
+ *   buildings(): Promise<{id:number,code:string,name:string}[]>,
+ *   building(id:number): Promise<{floors:{id:number,name:string}[], centers:{id:number,name:string,module:string,timeZone:string|null}[]}>,
+ *   floorRoomTypes(buildingId:number): Promise<{floorId:number,floorName:string,types:{id:number,name:string,count:number}[]}[]>,
+ *   centerRules(centerId:number): Promise<import('../domain/types.js').LeadRule[]>,
+ *   typeRules(roomTypeId:number): Promise<import('../domain/types.js').LeadRule[]>,
+ *   searchRooms(text:string): Promise<{id:number,name:string}[]>,
+ * }} DirectoryGateway
+ */
+
 /** @typedef {{token(opts:{allowLogin:boolean}): Promise<string>}} SessionProvider  throws SessionExpiredError */
 /** @typedef {{notify(title:string, message:string): Promise<void>}} Notifier */
 /** @typedef {{now(): number, sleep(ms:number): Promise<void>}} Clock */
