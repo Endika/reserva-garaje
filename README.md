@@ -176,6 +176,9 @@ npm run verify     # lint, type check and tests
 npm run mutation   # mutation testing; no surviving mutant is accepted
 ```
 
+On a pull request the pipeline runs the mutation tests only on the logic that pull request changes
+(`scripts/mutation-targets.mjs`); `main` does not repeat them.
+
 Tests use in-memory fakes of the ports instead of mocks, so they assert outcomes: what was stored,
 what was announced, when the request was sent.
 
