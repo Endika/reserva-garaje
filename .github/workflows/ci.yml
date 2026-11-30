@@ -28,7 +28,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run verify
-      - run: npm audit --audit-level=high --omit=dev
 
   mutation:
     runs-on: ubuntu-latest

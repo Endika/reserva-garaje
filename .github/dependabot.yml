@@ -1,14 +1,28 @@
 version: 2
+
 updates:
   - package-ecosystem: npm
-    directory: /
+    directory: "/"
     schedule:
       interval: weekly
-    commit-message:
-      prefix: chore
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # Dev tooling grouped: one PR per linter or test-runner package is noise.
+      dev:
+        dependency-type: development
+        update-types:
+          - minor
+          - patch
+
   - package-ecosystem: github-actions
-    directory: /
+    directory: "/"
     schedule:
       interval: weekly
-    commit-message:
-      prefix: chore
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types:
+          - minor
+          - patch
