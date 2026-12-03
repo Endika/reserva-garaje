@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/Endika/reserva-garaje/compare/reserva-garaje-v0.1.0...reserva-garaje-v0.1.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **notify:** send Windows toasts under the registered PowerShell app id ([d9fb222](https://github.com/Endika/reserva-garaje/commit/d9fb222aa86f1d2d8d410c7362719cde8c8ed4a7))
+
 ## 0.1.0 (2026-11-30)
 
 
