@@ -348,14 +348,14 @@ describe('bookDesk', () => {
     expect(await bookDesk(s.deps, input(s))).toEqual({ booked: true, already: true, skipped: false });
     expect(s.office.stored).toHaveLength(1);
     expect(s.notifier.sent).toEqual([]);
-    expect(s.logger.lines).toContain('Already holding D9 on 2026-12-02');
+    expect(s.logger.lines).toContain('Already holding desk D9 on 2026-12-02');
   });
 
   it('books and notifies when free, but only logs on a dry run', async () => {
     const s = setup({ rooms: deskRooms, config: deskConfig() });
     expect(await bookDesk(s.deps, input(s, { dryRun: true }))).toEqual({ booked: true, already: false, skipped: false });
     expect(s.office.stored).toEqual([]);
-    expect(s.logger.lines).toContain('Dry run: would book D9 on 2026-12-02');
+    expect(s.logger.lines).toContain('Dry run: would book desk D9 on 2026-12-02');
     expect(await bookDesk(s.deps, input(s))).toEqual({ booked: true, already: false, skipped: false });
     expect(s.office.stored).toEqual([
       { id: 1, userId: USER, roomId: 9, centerId: 20, start: s.slot.start, end: s.slot.end, checkedIn: false },

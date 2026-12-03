@@ -20,11 +20,11 @@ export async function bookDesk({ gateway, clock, logger, notifier }, { config, u
     );
 
   if (await holdsDesk()) {
-    logger.info(`Already holding ${desk.name} on ${date}`);
+    logger.info(`Already holding desk ${desk.name} on ${date}`);
     return { booked: true, already: true, skipped: false };
   }
   if (dryRun) {
-    logger.info(`Dry run: would book ${desk.name} on ${date}`);
+    logger.info(`Dry run: would book desk ${desk.name} on ${date}`);
     return { booked: true, already: false, skipped: false };
   }
 
