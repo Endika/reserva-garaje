@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/Endika/reserva-garaje/compare/reserva-garaje-v0.1.1...reserva-garaje-v0.1.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **desk:** name the desk in its log messages ([335f331](https://github.com/Endika/reserva-garaje/commit/335f33143b5212986718e9e6d2c3b4917ef6e0a5))
+
 ## [0.1.1](https://github.com/Endika/reserva-garaje/compare/reserva-garaje-v0.1.0...reserva-garaje-v0.1.1) (2026-12-03)
 
 
