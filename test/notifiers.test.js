@@ -66,7 +66,7 @@ describe('createNotifier', () => {
         '$text = $xml.GetElementsByTagName("text")',
         `[void]$text.Item(0).AppendChild($xml.CreateTextNode(${decode(TITLE)}))`,
         `[void]$text.Item(1).AppendChild($xml.CreateTextNode(${decode(MESSAGE)}))`,
-        "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('garaje').Show([Windows.UI.Notifications.ToastNotification]::new($xml))",
+        "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe').Show([Windows.UI.Notifications.ToastNotification]::new($xml))",
       ].join('\n'),
     );
     const literals = [...script.matchAll(/FromBase64String\('([A-Za-z0-9+/=]+)'\)/g)].map((m) => Buffer.from(m[1], 'base64').toString('utf8'));

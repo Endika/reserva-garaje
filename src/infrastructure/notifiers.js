@@ -67,7 +67,7 @@ function toastScript(title, message) {
     '$text = $xml.GetElementsByTagName("text")',
     `[void]$text.Item(0).AppendChild($xml.CreateTextNode(${decode(title)}))`,
     `[void]$text.Item(1).AppendChild($xml.CreateTextNode(${decode(message)}))`,
-    "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('garaje').Show([Windows.UI.Notifications.ToastNotification]::new($xml))",
+    "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe').Show([Windows.UI.Notifications.ToastNotification]::new($xml))",
   ].join('\n');
 }
 
