@@ -1,6 +1,6 @@
 {
   "name": "reserva-garaje",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Book parking spaces and desks on iOffice from the command line",
   "type": "module",
   "private": true,
