@@ -2,10 +2,6 @@ node_modules/
 config.json
 .session.json
 *.tmp
-.sesion.json
 logs/
-capturas/
-.perfil/
 reports/
 .stryker-tmp/
-legacy/

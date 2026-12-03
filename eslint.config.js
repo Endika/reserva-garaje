@@ -2,9 +2,6 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 const ignores = [
-  'legacy/',
-  'capturas/',
-  '.perfil/',
   'node_modules/',
   'reports/',
   '.stryker-tmp/',
