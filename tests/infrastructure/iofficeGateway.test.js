@@ -367,7 +367,7 @@ describe('transport', () => {
   )
 
   it('never exposes the token in errors or logs', async () => {
-    const token = 'tok-SECRET-123'
+    const token = 'tok-SECRET-123' // gitleaks:allow
     const { gateway, logger } = setup({ token })
     server.script(ME, { destroy: true })
     server.script(`GET ${BASE}/buildings`, { status: 500, body: 'boom' })
