@@ -1,4 +1,4 @@
-import { footprint } from './geometry.js';
+import { footprint } from './geometry.js'
 
 /**
  * First non-empty line of the room description markup.
@@ -6,11 +6,11 @@ import { footprint } from './geometry.js';
  * @returns {string}
  */
 export function sizeLabelOf(html) {
-  const lines = (html ?? '').replace(/<[^>]*>/g, '\n').split('\n');
+  const lines = (html ?? '').replace(/<[^>]*>/g, '\n').split('\n')
   for (const line of lines) {
-    if (line.replace(/&nbsp;/g, '').trim() !== '') return line.trim();
+    if (line.replace(/&nbsp;/g, '').trim() !== '') return line.trim()
   }
-  return '';
+  return ''
 }
 
 /**
@@ -21,30 +21,33 @@ export function sizeLabelOf(html) {
  * @returns {import('./types.js').Candidate[]}
  */
 export function selectCandidates(rooms, shapes, parking, slot) {
-  const { sizeLabels, minLengthM, minWidthM } = parking;
-  const needsSize = minLengthM !== null || minWidthM !== null;
+  const { sizeLabels, minLengthM, minWidthM } = parking
+  const needsSize = minLengthM !== null || minWidthM !== null
   const floorRank = (/** @type {number} */ id) => {
-    const i = parking.floorIds.indexOf(id);
-    return i === -1 ? parking.floorIds.length : i;
-  };
+    const i = parking.floorIds.indexOf(id)
+    return i === -1 ? parking.floorIds.length : i
+  }
   /** @type {{candidate:import('./types.js').Candidate,floorRank:number}[]} */
-  const kept = [];
+  const kept = []
   for (const room of rooms) {
-    if (room.typeId !== parking.roomTypeId) continue;
-    const priority = sizeLabels.length === 0 ? 0 : sizeLabels.indexOf(room.sizeLabel);
-    if (priority === -1) continue;
-    if (parking.skipIfDescription && room.description.trim() !== '') continue;
-    const shape = shapes.find((s) => s.roomId === room.id);
-    const fp = shape ? footprint(shape) : null;
+    if (room.typeId !== parking.roomTypeId) continue
+    const priority = sizeLabels.length === 0 ? 0 : sizeLabels.indexOf(room.sizeLabel)
+    if (priority === -1) continue
+    if (parking.skipIfDescription && room.description.trim() !== '') continue
+    const shape = shapes.find((s) => s.roomId === room.id)
+    const fp = shape ? footprint(shape) : null
     if (needsSize) {
-      if (!fp) continue;
-      if (fp.lengthM < (minLengthM ?? 0)) continue;
-      if (fp.widthM < (minWidthM ?? 0)) continue;
+      if (!fp) continue
+      if (fp.lengthM < (minLengthM ?? 0)) continue
+      if (fp.widthM < (minWidthM ?? 0)) continue
     }
-    const free = !room.busy.some((b) => b.start < slot.end && b.end > slot.start);
-    kept.push({ candidate: { id: room.id, name: room.name, priority, free, footprint: fp }, floorRank: floorRank(room.floorId) });
+    const free = !room.busy.some((b) => b.start < slot.end && b.end > slot.start)
+    kept.push({
+      candidate: { id: room.id, name: room.name, priority, free, footprint: fp },
+      floorRank: floorRank(room.floorId),
+    })
   }
   return kept
     .sort((a, b) => a.candidate.priority - b.candidate.priority || a.floorRank - b.floorRank)
-    .map((k) => k.candidate);
+    .map((k) => k.candidate)
 }

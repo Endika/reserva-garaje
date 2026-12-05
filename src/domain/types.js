@@ -25,4 +25,4 @@
  * }} Config
  */
 
-export {};
+export {}

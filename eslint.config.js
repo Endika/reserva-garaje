@@ -1,12 +1,7 @@
-import js from '@eslint/js';
-import globals from 'globals';
+import js from '@eslint/js'
+import globals from 'globals'
 
-const ignores = [
-  'node_modules/',
-  'reports/',
-  '.stryker-tmp/',
-  '.superpowers/',
-];
+const ignores = ['node_modules/', 'reports/', '.stryker-tmp/', '.superpowers/']
 
 export default [
   { ignores },
@@ -72,4 +67,4 @@ export default [
       ],
     },
   },
-];
+]
