@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { askConnection } from '../src/application/setupWizard.js';
-import { createMemoryLogger, createScriptedPrompter } from './support/fakes.js';
-import { connection, expected, HAPPY, MAINTENANCE_CENTER, PARKING_CENTER, room, runWizard as run } from './support/wizard.js';
+import { askConnection } from '../../src/application/setupWizard.js';
+import { createMemoryLogger, createScriptedPrompter } from '../support/fakes.js';
+import { connection, expected, HAPPY, MAINTENANCE_CENTER, PARKING_CENTER, room, runWizard as run } from '../support/wizard.js';
 
 describe('setupWizard', () => {
   it('builds the whole configuration from the answers', async () => {

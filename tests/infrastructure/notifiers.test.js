@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { createNotifier, detectEnvironment, notifierKind, runCommandLine } from '../src/infrastructure/notifiers.js';
+import { createNotifier, detectEnvironment, notifierKind, runCommandLine } from '../../src/infrastructure/notifiers.js';
 
 const has = (/** @type {string[]} */ names) => (/** @type {string} */ name) => names.includes(name);
 

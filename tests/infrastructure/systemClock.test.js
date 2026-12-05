@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createClock, systemClock } from '../src/infrastructure/systemClock.js';
+import { createClock, systemClock } from '../../src/infrastructure/systemClock.js';
 
 function setup() {
   let current = 1_000_000;
