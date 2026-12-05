@@ -172,12 +172,17 @@ without a desktop session. Failures are written to `logs/` and announced when a 
 ## Quality gates
 
 ```sh
-npm run verify     # lint, type check and tests
-npm run mutation   # mutation testing; no surviving mutant is accepted
+npm run format:check   # Prettier
+npm run lint           # ESLint
+npm run type:check     # tsc over the JSDoc types
+npm run knip           # unused files, exports and dependencies
+npm run test:coverage  # tests, failing below the coverage thresholds
+npm run mutation       # mutation testing; no surviving mutant is accepted
 ```
 
-On a pull request the pipeline runs the mutation tests only on the logic that pull request changes
-(`scripts/mutation-targets.mjs`); `main` does not repeat them.
+A pre-commit hook runs the first four checks and the tests, and commit messages follow
+Conventional Commits. On a pull request the pipeline runs the mutation tests only on the logic that
+pull request changes (`scripts/mutation-targets.mjs`); `main` does not repeat them.
 
 Tests use in-memory fakes of the ports instead of mocks, so they assert outcomes: what was stored,
 what was announced, when the request was sent.
