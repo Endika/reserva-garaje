@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigError } from '../src/domain/config.js';
-import { runInit } from '../src/cli/init.js';
-import { createMemoryConfigStore, createMemoryLogger, createScriptedPrompter } from './support/fakes.js';
-import { buildOffice, expected, HAPPY, MAINTENANCE_CENTER } from './support/wizard.js';
+import { ConfigError } from '../../src/domain/config.js';
+import { runInit } from '../../src/cli/init.js';
+import { createMemoryConfigStore, createMemoryLogger, createScriptedPrompter } from '../support/fakes.js';
+import { buildOffice, expected, HAPPY, MAINTENANCE_CENTER } from '../support/wizard.js';
 
 const CONNECTION_ANSWERS = ['acme', '1', '', ''];
 const connection = { baseUrl: 'https://acme.iofficeconnect.com', login: { mode: 'manual', email: null }, tls: { extraCaFile: null, spkiAllowlist: [] } };

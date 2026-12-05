@@ -2,8 +2,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { createFileLogger } from '../src/infrastructure/fileLogger.js';
-import { createFakeClock } from './support/fakes.js';
+import { createFileLogger } from '../../src/infrastructure/fileLogger.js';
+import { createFakeClock } from '../support/fakes.js';
 
 const root = mkdtempSync(join(tmpdir(), 'garaje-logs-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));

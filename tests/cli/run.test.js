@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { parseArgs } from '../src/cli/args.js';
-import { runCommand } from '../src/cli/run.js';
-import { bookingSlot, zonedMs } from '../src/domain/time.js';
-import { makeConfig } from './support/config.js';
-import { createFakeIoffice } from './support/fakeIoffice.js';
-import { createFakeClock, createMemoryLogger, createRecordingNotifier } from './support/fakes.js';
+import { parseArgs } from '../../src/cli/args.js';
+import { runCommand } from '../../src/cli/run.js';
+import { bookingSlot, zonedMs } from '../../src/domain/time.js';
+import { makeConfig } from '../support/config.js';
+import { createFakeIoffice } from '../support/fakeIoffice.js';
+import { createFakeClock, createMemoryLogger, createRecordingNotifier } from '../support/fakes.js';
 
 const DATE = '2026-12-02';
 const OTHER_DATE = '2026-12-07';

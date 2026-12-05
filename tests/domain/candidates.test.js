@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { selectCandidates, sizeLabelOf } from '../src/domain/candidates.js';
-import { footprint } from '../src/domain/geometry.js';
-import { makeConfig } from './support/config.js';
+import { selectCandidates, sizeLabelOf } from '../../src/domain/candidates.js';
+import { footprint } from '../../src/domain/geometry.js';
+import { makeConfig } from '../support/config.js';
 
 const rect = (/** @type {number} */ w, /** @type {number} */ h) => [
   { x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h },
@@ -71,7 +71,7 @@ describe('sizeLabelOf', () => {
 describe('selectCandidates', () => {
   const H = 3_600_000;
   const slot = { start: 9 * H, end: 16 * H };
-  const room = (/** @type {number} */ id, /** @type {Partial<import('../src/domain/types.js').Room>} */ o = {}) => ({
+  const room = (/** @type {number} */ id, /** @type {Partial<import('../../src/domain/types.js').Room>} */ o = {}) => ({
     id, name: `P${id}`, floorId: 41, typeId: 30, sizeLabel: 'Large', description: '', busy: [], ...o,
   });
   const shape = (/** @type {number} */ roomId, w = 5, h = 2.5) => ({ roomId, area: w * h, points: rect(w, h) });
@@ -86,8 +86,8 @@ describe('selectCandidates', () => {
     room(8, { sizeLabel: 'Medium', floorId: 42 }),
   ];
   const shapes = [shape(1), shape(2), shape(3), shape(4), shape(5), shape(6), shape(7, 4, 2.5)];
-  const ids = (/** @type {import('../src/domain/types.js').Candidate[]} */ c) => c.map((x) => [x.id, x.priority, x.free]);
-  const parking = (/** @type {Partial<import('../src/domain/types.js').Config['parking']>} */ o) =>
+  const ids = (/** @type {import('../../src/domain/types.js').Candidate[]} */ c) => c.map((x) => [x.id, x.priority, x.free]);
+  const parking = (/** @type {Partial<import('../../src/domain/types.js').Config['parking']>} */ o) =>
     makeConfig({ parking: { ...makeConfig().parking, floorIds: [42, 41], sizeLabels: ['Large', 'Medium'], minLengthM: 4.85, minWidthM: 2.2, ...o } }).parking;
 
   it('filters, ranks by priority then floor, and flags busy rooms', () => {

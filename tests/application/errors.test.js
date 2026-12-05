@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigMissingError, InputEndedError, NetworkError, SessionExpiredError } from '../src/application/errors.js';
+import { ConfigMissingError, InputEndedError, NetworkError, SessionExpiredError } from '../../src/application/errors.js';
 
 describe('application errors', () => {
   it.each([

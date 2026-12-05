@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, test } from 'vitest';
-import { ConfigError, DEFAULTS, parseConfig, parseConnection } from '../src/domain/config.js';
+import { ConfigError, DEFAULTS, parseConfig, parseConnection } from '../../src/domain/config.js';
 
 const SPKI = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmn+/9=';
 
@@ -229,4 +230,9 @@ describe('parseConnection', () => {
     expect(caught).toBeInstanceOf(ConfigError);
     expect(/** @type {ConfigError} */ (caught).problems).toEqual(problems);
   });
+});
+
+it('ships an example configuration that is valid as written', () => {
+  const example = JSON.parse(readFileSync(new URL('../../config.example.json', import.meta.url), 'utf8'));
+  expect(parseConfig(example)).toEqual(example);
 });

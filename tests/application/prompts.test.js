@@ -1,9 +1,9 @@
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { InputEndedError } from '../src/application/errors.js';
-import { askChoice, askMany, askText } from '../src/application/prompts.js';
-import { createReadlinePrompter } from '../src/infrastructure/readlinePrompter.js';
-import { createMemoryLogger, createScriptedPrompter } from './support/fakes.js';
+import { InputEndedError } from '../../src/application/errors.js';
+import { askChoice, askMany, askText } from '../../src/application/prompts.js';
+import { createReadlinePrompter } from '../../src/infrastructure/readlinePrompter.js';
+import { createMemoryLogger, createScriptedPrompter } from '../support/fakes.js';
 
 const options = [{ label: 'One', value: 'a' }, { label: 'Two', value: 'b' }, { label: 'Three', value: 'c' }];
 
