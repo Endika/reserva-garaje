@@ -2,10 +2,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { ConfigMissingError } from '../src/application/errors.js';
-import { ConfigError } from '../src/domain/config.js';
-import { createFileConfigStore } from '../src/infrastructure/fileConfigStore.js';
-import { makeConfig } from './support/config.js';
+import { ConfigMissingError } from '../../src/application/errors.js';
+import { ConfigError } from '../../src/domain/config.js';
+import { createFileConfigStore } from '../../src/infrastructure/fileConfigStore.js';
+import { makeConfig } from '../support/config.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'garaje-config-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigMissingError, InputEndedError, NetworkError, SessionExpiredError } from '../src/application/errors.js';
-import { ConfigError } from '../src/domain/config.js';
-import { failureFor, HELP, parseArgs, UsageError } from '../src/cli/args.js';
+import { ConfigMissingError, InputEndedError, NetworkError, SessionExpiredError } from '../../src/application/errors.js';
+import { ConfigError } from '../../src/domain/config.js';
+import { failureFor, HELP, parseArgs, UsageError } from '../../src/cli/args.js';
 
 const defaults = { command: 'book', date: null, now: false, dryRun: false, everySeconds: 60, maxMinutes: 90 };
 

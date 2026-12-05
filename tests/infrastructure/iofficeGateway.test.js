@@ -1,9 +1,9 @@
 import { inspect } from 'node:util';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createIofficeGateway } from '../src/infrastructure/iofficeGateway.js';
-import { NetworkError, SessionExpiredError } from '../src/application/errors.js';
-import { createFakeClock, createMemoryLogger } from './support/fakes.js';
-import { startHttpServer } from './support/httpServer.js';
+import { createIofficeGateway } from '../../src/infrastructure/iofficeGateway.js';
+import { NetworkError, SessionExpiredError } from '../../src/application/errors.js';
+import { createFakeClock, createMemoryLogger } from '../support/fakes.js';
+import { startHttpServer } from '../support/httpServer.js';
 
 const BASE = '/external/api/rest/v2';
 /** @type {Awaited<ReturnType<typeof startHttpServer>>} */

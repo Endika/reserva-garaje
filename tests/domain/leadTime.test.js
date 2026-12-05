@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { leadMinutesFor, parseRules } from '../src/domain/leadTime.js';
+import { leadMinutesFor, parseRules } from '../../src/domain/leadTime.js';
 
 describe('parseRules', () => {
   test('keeps MaxLeadTime entries only', () => {

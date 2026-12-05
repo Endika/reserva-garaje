@@ -9,5 +9,5 @@
     "maxNodeModuleJsDepth": 0,
     "types": ["node"]
   },
-  "include": ["src", "test", "bin"]
+  "include": ["src", "tests", "bin"]
 }

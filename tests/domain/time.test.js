@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { bookingSlot, formatLocal, nextTargetDate, openDates, ymd, zonedMs } from '../src/domain/time.js';
-import { makeConfig } from './support/config.js';
+import { bookingSlot, formatLocal, nextTargetDate, openDates, ymd, zonedMs } from '../../src/domain/time.js';
+import { makeConfig } from '../support/config.js';
 
 const MADRID = 'Europe/Madrid';
 const cfg = makeConfig();
