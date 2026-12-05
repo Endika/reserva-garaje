@@ -16,6 +16,16 @@ export function notifierKind({ mode, platform, isWsl, hasCommand }) {
   return 'none'
 }
 
+/** @param {string} file */
+function isExecutableFile(file) {
+  try {
+    accessSync(file, constants.X_OK)
+  } catch {
+    return false
+  }
+  return statSync(file).isFile()
+}
+
 /**
  * @param {Record<string,string|undefined>} env
  * @param {'auto'|'none'} mode
@@ -24,17 +34,7 @@ export function detectEnvironment(env, mode) {
   // Stryker disable next-line ArrayDeclaration: a directory that does not exist finds nothing, like no directory at all
   const dirs = env.PATH === undefined ? [] : env.PATH.split(delimiter)
   /** @param {string} name */
-  const hasCommand = (name) =>
-    dirs.some((dir) => {
-      try {
-        const file = join(dir, name)
-        accessSync(file, constants.X_OK)
-        return statSync(file).isFile()
-        // Stryker disable next-line BlockStatement: undefined and false are equally falsy for some()
-      } catch {
-        return false
-      }
-    })
+  const hasCommand = (name) => dirs.some((dir) => isExecutableFile(join(dir, name)))
   return { mode, platform: process.platform, isWsl: Boolean(env.WSL_DISTRO_NAME), hasCommand }
 }
 
