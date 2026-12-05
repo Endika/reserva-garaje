@@ -4,23 +4,29 @@
  * @returns {import('./types.js').Footprint|null}
  */
 export function footprint({ area, points: P }) {
-  if (area <= 0) return null;
-  let A = 0;
+  if (area <= 0) return null
+  let A = 0
   for (let i = 0; i < P.length; i++) {
-    const p = P[i], q = P[(i + 1) % P.length];
+    const p = P[i],
+      q = P[(i + 1) % P.length]
     // Stryker disable next-line AssignmentOperator: the sign of the shoelace sum is discarded by Math.abs
-    A += p.x * q.y - q.x * p.y;
+    A += p.x * q.y - q.x * p.y
   }
-  A = Math.abs(A) / 2;
-  if (A === 0) return null;
-  let best = { w: Infinity, h: Infinity };
+  A = Math.abs(A) / 2
+  if (A === 0) return null
+  let best = { w: Infinity, h: Infinity }
   for (let i = 0; i < P.length; i++) {
-    const p = P[i], q = P[(i + 1) % P.length];
-    const ang = Math.atan2(q.y - p.y, q.x - p.x), c = Math.cos(ang), sn = Math.sin(-ang);
-    const xs = P.map((v) => v.x * c - v.y * sn), ys = P.map((v) => v.x * sn + v.y * c);
-    const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
-    if (w * h < best.w * best.h) best = { w, h };
+    const p = P[i],
+      q = P[(i + 1) % P.length]
+    const ang = Math.atan2(q.y - p.y, q.x - p.x),
+      c = Math.cos(ang),
+      sn = Math.sin(-ang)
+    const xs = P.map((v) => v.x * c - v.y * sn),
+      ys = P.map((v) => v.x * sn + v.y * c)
+    const w = Math.max(...xs) - Math.min(...xs),
+      h = Math.max(...ys) - Math.min(...ys)
+    if (w * h < best.w * best.h) best = { w, h }
   }
-  const k = Math.sqrt(area / A);
-  return { widthM: Math.min(best.w, best.h) * k, lengthM: Math.max(best.w, best.h) * k };
+  const k = Math.sqrt(area / A)
+  return { widthM: Math.min(best.w, best.h) * k, lengthM: Math.max(best.w, best.h) * k }
 }

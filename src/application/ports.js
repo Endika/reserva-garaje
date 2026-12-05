@@ -34,4 +34,4 @@
 /** @typedef {{info(message:string): void}} Logger */
 /** @typedef {{ask(question:string): Promise<string>}} Prompter  resolves the raw line typed */
 
-export {};
+export {}
