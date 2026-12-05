@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { ConfigMissingError } from '../application/errors.js';
-import { ConfigError, parseConfig } from '../domain/config.js';
-import { writeFileSecure } from './secureWrite.js';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { ConfigMissingError } from '../application/errors.js'
+import { ConfigError, parseConfig } from '../domain/config.js'
+import { writeFileSecure } from './secureWrite.js'
 
 /** @param {string} path */
 export function createFileConfigStore(path) {
@@ -11,29 +11,29 @@ export function createFileConfigStore(path) {
     exists: () => existsSync(path),
 
     load() {
-      if (!existsSync(path)) throw new ConfigMissingError(`No configuration file at ${path}`);
+      if (!existsSync(path)) throw new ConfigMissingError(`No configuration file at ${path}`)
       /** @type {string} */
-      let text;
+      let text
       try {
-        text = readFileSync(path, 'utf8');
+        text = readFileSync(path, 'utf8')
       } catch {
-        throw new ConfigError(['config file: cannot be read']);
+        throw new ConfigError(['config file: cannot be read'])
       }
       /** @type {unknown} */
-      let raw;
+      let raw
       try {
-        raw = JSON.parse(text);
+        raw = JSON.parse(text)
       } catch {
-        throw new ConfigError(['config file: not valid JSON']);
+        throw new ConfigError(['config file: not valid JSON'])
       }
-      return parseConfig(raw);
+      return parseConfig(raw)
     },
 
     /** @param {unknown} config */
     save(config) {
-      const valid = parseConfig(config);
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSecure(path, `${JSON.stringify(valid, null, 2)}\n`);
+      const valid = parseConfig(config)
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSecure(path, `${JSON.stringify(valid, null, 2)}\n`)
     },
-  };
+  }
 }

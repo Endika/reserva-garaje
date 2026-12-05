@@ -1,5 +1,7 @@
 /** @returns {import('../../src/domain/types.js').Config} */
-export function makeConfig(/** @type {Partial<import('../../src/domain/types.js').Config>} */ overrides = {}) {
+export function makeConfig(
+  /** @type {Partial<import('../../src/domain/types.js').Config>} */ overrides = {},
+) {
   return {
     baseUrl: 'https://acme.iofficeconnect.com',
     login: { mode: 'manual', email: null },
@@ -22,5 +24,5 @@ export function makeConfig(/** @type {Partial<import('../../src/domain/types.js'
     notify: 'auto',
     retryWindowSeconds: 90,
     ...overrides,
-  };
+  }
 }
