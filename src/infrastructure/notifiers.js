@@ -26,12 +26,14 @@ export function detectEnvironment(env, mode) {
   /** @param {string} name */
   const hasCommand = (name) =>
     dirs.some((dir) => {
+      // prettier-ignore
       try {
         const file = join(dir, name)
         accessSync(file, constants.X_OK)
         return statSync(file).isFile()
-      } catch {
-        // Stryker disable next-line BlockStatement: undefined and false are equally falsy for some()
+      }
+      // Stryker disable next-line BlockStatement: undefined and false are equally falsy for some()
+      catch {
         return false
       }
     })
