@@ -1,12 +1,12 @@
 /** @typedef {{prompter: import('./ports.js').Prompter, say: (text:string) => void}} Talk */
 
-import { printable } from '../domain/text.js';
+import { printable } from '../domain/text.js'
 
 /** @param {string} token @param {number} length @returns {number|undefined} zero-based index */
 const optionIndex = (token, length) => {
-  const n = /^\d+$/.test(token) ? Number(token) : 0;
-  return n >= 1 && n <= length ? n - 1 : undefined;
-};
+  const n = /^\d+$/.test(token) ? Number(token) : 0
+  return n >= 1 && n <= length ? n - 1 : undefined
+}
 
 /**
  * @template T
@@ -15,12 +15,16 @@ const optionIndex = (token, length) => {
  * @param {{fallback?: string, parse?: (raw: string) => T|undefined}} [options]  `parse` returns undefined for an invalid answer
  * @returns {Promise<T|string>}
  */
-export async function askText({ prompter }, question, { fallback, parse = (raw) => /** @type {any} */ (raw) } = {}) {
+export async function askText(
+  { prompter },
+  question,
+  { fallback, parse = (raw) => /** @type {any} */ (raw) } = {},
+) {
   for (;;) {
-    const raw = (await prompter.ask(question)).trim();
-    if (raw === '' && fallback !== undefined) return fallback;
-    const value = parse(raw);
-    if (value !== undefined) return value;
+    const raw = (await prompter.ask(question)).trim()
+    if (raw === '' && fallback !== undefined) return fallback
+    const value = parse(raw)
+    if (value !== undefined) return value
   }
 }
 
@@ -29,7 +33,7 @@ export async function askText({ prompter }, question, { fallback, parse = (raw) 
  * @param {{label:string}[]} options
  */
 function listOptions({ say }, options) {
-  options.forEach((option, index) => say(`  ${index + 1}) ${printable(option.label)}`));
+  options.forEach((option, index) => say(`  ${index + 1}) ${printable(option.label)}`))
 }
 
 /**
@@ -40,9 +44,9 @@ function listOptions({ say }, options) {
  * @returns {Promise<T>}
  */
 export async function askChoice(deps, question, options) {
-  listOptions(deps, options);
-  const index = await askText(deps, question, { parse: (raw) => optionIndex(raw, options.length) });
-  return /** @type {{label:string, value:T}} */ (options[/** @type {number} */ (index)]).value;
+  listOptions(deps, options)
+  const index = await askText(deps, question, { parse: (raw) => optionIndex(raw, options.length) })
+  return /** @type {{label:string, value:T}} */ (options[/** @type {number} */ (index)]).value
 }
 
 /**
@@ -54,13 +58,15 @@ export async function askChoice(deps, question, options) {
  * @returns {Promise<T[]>}
  */
 export async function askMany(deps, question, options, { allowEmpty = false } = {}) {
-  listOptions(deps, options);
-  const indexes = /** @type {number[]} */ (await askText(deps, question, {
-    parse: (raw) => {
-      if (raw === '') return allowEmpty ? [] : undefined;
-      const picked = raw.split(/[,\s]+/).map((token) => optionIndex(token, options.length));
-      return picked.every((i) => i !== undefined) ? [...new Set(picked)] : undefined;
-    },
-  }));
-  return indexes.map((i) => /** @type {{label:string, value:T}} */ (options[i]).value);
+  listOptions(deps, options)
+  const indexes = /** @type {number[]} */ (
+    await askText(deps, question, {
+      parse: (raw) => {
+        if (raw === '') return allowEmpty ? [] : undefined
+        const picked = raw.split(/[,\s]+/).map((token) => optionIndex(token, options.length))
+        return picked.every((i) => i !== undefined) ? [...new Set(picked)] : undefined
+      },
+    })
+  )
+  return indexes.map((i) => /** @type {{label:string, value:T}} */ (options[i]).value)
 }
