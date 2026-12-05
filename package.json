@@ -4,7 +4,7 @@
   "description": "Book parking spaces and desks on iOffice from the command line",
   "type": "module",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
     "node": ">=22"
   },

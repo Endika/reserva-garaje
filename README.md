@@ -33,7 +33,7 @@ opens, watches for cancellations when everything is taken, and checks you in on 
 ### Install
 
 ```sh
-git clone <this repository> reserva-garaje
+git clone https://github.com/Endika/reserva-garaje.git
 cd reserva-garaje
 npm install
 npx playwright install chromium
@@ -203,3 +203,7 @@ booking, `manual` sign-in, and `notify-send` and macOS notifications.
 Not covered by automated tests either: the browser session adapter and the composition root
 (`main.js`, including the restart for the extra CA file). Those are checked by hand. The rest is
 tested against an in-memory iOffice and a local HTTP server.
+
+## License
+
+[MIT](LICENSE)
