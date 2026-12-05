@@ -1,4 +1,4 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["src/cli/main.js"]
+  "entry": ["src/cli/main.js", "scripts/mutation-targets.mjs"]
 }
