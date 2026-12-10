@@ -32,6 +32,7 @@ export async function bookDesk(
   }
 
   const success = async () => {
+    logger.info(`Booked desk ${desk.name} on ${date}`)
     await notifier.notify('Desk booked', `${desk.name} on ${date}`)
     return { booked: true, already: false, skipped: false }
   }
@@ -54,6 +55,7 @@ export async function bookDesk(
     await clock.sleep(500)
   }
 
+  logger.info(`Could not book desk ${desk.name} on ${date}`)
   await notifier.notify('Desk booking failed', `Could not book ${desk.name} on ${date}`)
   return { booked: false, already: false, skipped: false }
 }

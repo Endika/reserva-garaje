@@ -30,6 +30,7 @@ describe('bookParking', () => {
     expect(s.notifier.sent).toEqual([
       { title: 'Parking space booked', message: 'P2 on 2026-12-02 08:45-16:00' },
     ])
+    expect(s.logger.lines).toContain('Booked parking P2 on 2026-12-02 08:45-16:00')
   })
 
   it('books the next candidate when the first is taken between listing and booking', async () => {
@@ -98,6 +99,7 @@ describe('bookParking', () => {
       `Booking window opens ${formatLocal(s.slot.opensAt, s.config.timeZone)}`,
     )
     expect(s.notifier.sent.map((n) => n.title)).toEqual(['Parking booking failed'])
+    expect(s.logger.lines.at(-1)).toBe('No parking space booked for 2026-12-02')
   })
 
   it.each([

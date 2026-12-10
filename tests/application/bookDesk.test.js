@@ -57,6 +57,7 @@ describe('bookDesk', () => {
       },
     ])
     expect(s.notifier.sent).toEqual([{ title: 'Desk booked', message: 'D9 on 2026-12-02' }])
+    expect(s.logger.lines).toContain('Booked desk D9 on 2026-12-02')
   })
 
   it('retries on lead time, up to 20 attempts', async () => {
@@ -74,6 +75,7 @@ describe('bookDesk', () => {
     expect(closed.notifier.sent).toEqual([
       { title: 'Desk booking failed', message: 'Could not book D9 on 2026-12-02' },
     ])
+    expect(closed.logger.lines.at(-1)).toBe('Could not book desk D9 on 2026-12-02')
   })
 
   it('does not retry other refusals nor late lead-time refusals', async () => {

@@ -114,10 +114,9 @@ export async function bookParking({ gateway, clock, logger, notifier }, input) {
   const usableOf = () => candidates.filter((c) => c.free && !refused.has(c.id))
   const booked = async (/** @type {string|undefined} */ room) => {
     if (!dryRun) {
-      await notifier.notify(
-        'Parking space booked',
-        `${room} on ${date} ${config.start}-${config.end}`,
-      )
+      const what = `${room} on ${date} ${config.start}-${config.end}`
+      logger.info(`Booked parking ${what}`)
+      await notifier.notify('Parking space booked', what)
     }
     return { booked: true, already: false, room }
   }
@@ -161,6 +160,7 @@ export async function bookParking({ gateway, clock, logger, notifier }, input) {
     }
   }
 
+  logger.info(`No parking space booked for ${date}`)
   await notifier.notify('Parking booking failed', `No parking space booked for ${date}`)
   return { booked: false, already: false }
 }
