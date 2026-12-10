@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/Endika/reserva-garaje/compare/reserva-garaje-v0.1.2...reserva-garaje-v0.1.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **booking:** log the parking and desk outcomes, not only notify them ([2ff11a2](https://github.com/Endika/reserva-garaje/commit/2ff11a2062dec9132fc0eeb19ad95b438e5fd2ab))
+
 ## [0.1.2](https://github.com/Endika/reserva-garaje/compare/reserva-garaje-v0.1.1...reserva-garaje-v0.1.2) (2026-12-03)
 
 
