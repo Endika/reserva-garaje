@@ -15,8 +15,10 @@ const rejectsToken = (/** @type {number} */ status) =>
  *   clock:import('../application/ports.js').Clock,
  *   logger:import('../application/ports.js').Logger,
  *   reLogin:boolean,
+ *   allowLogin?:boolean,
  *   fetchImpl?:typeof fetch,
  * }} deps
+ * `allowLogin: false` (nobody at the screen) never starts a sign-in: an expired session is a SessionExpiredError.
  * @returns {import('../application/ports.js').ReservationGateway & import('../application/ports.js').DirectoryGateway}
  */
 export function createIofficeGateway({
@@ -25,6 +27,7 @@ export function createIofficeGateway({
   clock,
   logger,
   reLogin,
+  allowLogin = true,
   fetchImpl = fetch,
 }) {
   const root = baseUrl.replace(/\/+$/, '') + API
@@ -42,7 +45,7 @@ export function createIofficeGateway({
     return pending
   }
 
-  const token = () => pendingToken ?? requestToken(true)
+  const token = () => pendingToken ?? requestToken(allowLogin)
 
   /**
    * @param {string} method
@@ -118,7 +121,7 @@ export function createIofficeGateway({
   async function send(method, path, query = {}, body = undefined) {
     let res = await attempt(method, path, query, body, await token())
     if (rejectsToken(res.status)) {
-      res = await attempt(method, path, query, body, await requestToken(reLogin))
+      res = await attempt(method, path, query, body, await requestToken(reLogin && allowLogin))
       if (rejectsToken(res.status)) {
         throw new SessionExpiredError(`${method} ${path}: session rejected (HTTP ${res.status})`)
       }

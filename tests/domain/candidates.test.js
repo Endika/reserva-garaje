@@ -17,6 +17,21 @@ describe('footprint', () => {
     expect(f?.lengthM).toBeCloseTo(5, 9)
   })
 
+  it('reads an official area above 50 as square feet, as the floor plans give it since 10/12/2026', () => {
+    const SQ_FT_PER_M2 = 10.763910416709722
+    const f = footprint({ roomId: 1, area: 12.5 * SQ_FT_PER_M2, points: rect(4, 2) })
+    expect(f?.widthM).toBeCloseTo(2.5, 9)
+    expect(f?.lengthM).toBeCloseTo(5, 9)
+  })
+
+  it('reads an official area of exactly 50 as square metres', () => {
+    expect(footprint({ roomId: 1, area: 50, points: rect(10, 5) })?.lengthM).toBeCloseTo(10, 9)
+    expect(footprint({ roomId: 1, area: 50.5, points: rect(10, 5) })?.lengthM).toBeCloseTo(
+      Math.sqrt(50.5 / 10.763910416709722 / 50) * 10,
+      9,
+    )
+  })
+
   it('is rotation invariant', () => {
     const a = Math.PI / 6
     const points = rect(4, 2).map((p) => ({

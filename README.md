@@ -111,6 +111,10 @@ layers:
 `garaje --init` writes this file for you; edit it by hand only to adjust a value. The path can be
 changed with the `GARAJE_CONFIG` environment variable. See [`config.example.json`](config.example.json).
 
+For runs with nobody at the screen (timers, loops), set `GARAJE_UNATTENDED=1`: an expired session
+then ends the run with exit code 2 and a notification, instead of sending a sign-in request to
+your phone. Run `garaje --login` to sign in again.
+
 | Field | Meaning |
 |---|---|
 | `baseUrl` | Your company's iOffice address. Must be `https`. |
