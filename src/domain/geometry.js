@@ -1,3 +1,14 @@
+const SQ_FT_PER_M2 = 10.763910416709722
+// A parking space is 10-16 m², that is 108-172 ft²; no room this tool measures reaches 50 m².
+const MAX_AREA_M2 = 50
+
+/**
+ * The official area in square metres. Since 10/12/2026 the floor plans give it in square feet, with no unit
+ * in the response, so an area no parking space reaches in square metres is read as square feet.
+ * @param {number} area
+ */
+const squareMetres = (area) => (area > MAX_AREA_M2 ? area / SQ_FT_PER_M2 : area)
+
 /**
  * Smallest oriented rectangle around the polygon, scaled so the polygon area matches the official one.
  * @param {import('./types.js').RoomShape} shape
@@ -27,6 +38,6 @@ export function footprint({ area, points: P }) {
       h = Math.max(...ys) - Math.min(...ys)
     if (w * h < best.w * best.h) best = { w, h }
   }
-  const k = Math.sqrt(area / A)
+  const k = Math.sqrt(squareMetres(area) / A)
   return { widthM: Math.min(best.w, best.h) * k, lengthM: Math.max(best.w, best.h) * k }
 }

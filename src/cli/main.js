@@ -68,6 +68,8 @@ function buildPorts(
     clock,
     logger,
     reLogin: login.mode === 'okta-push',
+    // A run with nobody at the screen must not send sign-in requests to the phone.
+    allowLogin: env.GARAJE_UNATTENDED !== '1',
   })
   return { clock, logger, notifier, session, gateway }
 }

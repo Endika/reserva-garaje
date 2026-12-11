@@ -15,7 +15,7 @@ afterAll(() => server.close())
 beforeEach(() => server.reset())
 
 function setup(
-  /** @type {{reLogin?:boolean, fetchImpl?:typeof fetch, tokenFails?:boolean, token?:string, baseUrl?:string, startMs?:number}} */ opts = {},
+  /** @type {{reLogin?:boolean, allowLogin?:boolean, fetchImpl?:typeof fetch, tokenFails?:boolean, token?:string, baseUrl?:string, startMs?:number}} */ opts = {},
 ) {
   const clock = createFakeClock(opts.startMs ?? 1_000_000)
   const logger = createMemoryLogger()
@@ -34,6 +34,7 @@ function setup(
     clock,
     logger,
     reLogin: opts.reLogin ?? true,
+    ...(opts.allowLogin === undefined ? {} : { allowLogin: opts.allowLogin }),
     ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
   })
   return { gateway, clock, logger, allowLogin }
@@ -190,6 +191,20 @@ describe('transport', () => {
     expect(await gateway.currentUser()).toEqual({ id: 7, name: 'Sam Doe' })
     expect(server.requests.map((r) => r.headers['x-access-token'])).toEqual(['t1', 't2'])
     expect(allowLogin).toEqual([true, false])
+  })
+
+  it('allows a sign-in for the new token after a 401 with reLogin', async () => {
+    const { gateway, allowLogin } = setup()
+    server.script(ME, { status: 401 }, { status: 200, body: { id: 7, name: 'Sam Doe' } })
+    expect(await gateway.currentUser()).toEqual({ id: 7, name: 'Sam Doe' })
+    expect(allowLogin).toEqual([true, true])
+  })
+
+  it('never asks for a sign-in when sign-in is not allowed, even with reLogin', async () => {
+    const { gateway, allowLogin } = setup({ allowLogin: false })
+    server.script(ME, { status: 401 }, { status: 200, body: { id: 7, name: 'Sam Doe' } })
+    expect(await gateway.currentUser()).toEqual({ id: 7, name: 'Sam Doe' })
+    expect(allowLogin).toEqual([false, false])
   })
 
   it('throws SessionExpiredError on a second 401', async () => {
