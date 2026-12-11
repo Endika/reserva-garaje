@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.4](https://github.com/Endika/reserva-garaje/compare/reserva-garaje-v0.1.3...reserva-garaje-v0.1.4) (2026-12-11)
+
+
+### Bug Fixes
+
+* read plan areas in square feet and never ask for a sign-in in unattended runs ([949116c](https://github.com/Endika/reserva-garaje/commit/949116cfecaab04f0cecdbcd0a1ca50200e92d6c))
+
 ## [0.1.3](https://github.com/Endika/reserva-garaje/compare/reserva-garaje-v0.1.2...reserva-garaje-v0.1.3) (2026-12-10)
 
 
