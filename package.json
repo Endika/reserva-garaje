@@ -24,7 +24,7 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "playwright": "^1.65.2"
+    "playwright": "^1.66.0"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
