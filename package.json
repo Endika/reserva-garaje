@@ -14,8 +14,8 @@
   "scripts": {
     "lint": "eslint .",
     "knip": "knip",
-    "format": "prettier --write \"{src,tests,scripts}/**/*.{js,mjs}\" \"*.{js,json}\"",
-    "format:check": "prettier --check \"{src,tests,scripts}/**/*.{js,mjs}\" \"*.{js,json}\"",
+    "format": "prettier --write \"{src,tests}/**/*.{js,mjs}\" \"*.{js,json}\"",
+    "format:check": "prettier --check \"{src,tests}/**/*.{js,mjs}\" \"*.{js,json}\"",
     "type:check": "tsc --noEmit -p jsconfig.json",
     "test": "vitest",
     "test:run": "vitest run",
