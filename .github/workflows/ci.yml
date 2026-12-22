@@ -18,3 +18,10 @@ jobs:
     uses: Endika/.github/.github/workflows/web-ci.yml@v1
     with:
       build: false
+      mutation-include: |
+        ^src/domain/
+        ^src/application/
+        ^src/cli/(args|run|init)\.js$
+        ^src/infrastructure/(iofficeGateway|iofficeDirectory|notifiers|secureWrite|systemClock|fileLogger)\.js$
+      mutation-exclude: |
+        ^src/application/ports\.js$
