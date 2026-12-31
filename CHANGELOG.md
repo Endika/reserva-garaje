@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5](https://github.com/Endika/reserva-garaje/compare/reserva-garaje-v0.1.4...reserva-garaje-v0.1.5) (2026-12-31)
+
+
+### Bug Fixes
+
+* **deps:** bump dev dependencies to clear security advisories ([cb7aa56](https://github.com/Endika/reserva-garaje/commit/cb7aa56029c51eda5ba30e4c4626fc42d9a38b49))
+
 ## [0.1.4](https://github.com/Endika/reserva-garaje/compare/reserva-garaje-v0.1.3...reserva-garaje-v0.1.4) (2026-12-11)
 
 
